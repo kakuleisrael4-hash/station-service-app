@@ -27,7 +27,8 @@ export default function LoginModal({ open, onClose }: { open: boolean; onClose: 
       await signIn(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Connexion impossible.');
+      const m = err instanceof Error ? err.message : '';
+      setError(/invalid login/i.test(m) ? 'E-mail ou mot de passe incorrect.' : /rate limit/i.test(m) ? 'Trop de tentatives. Patientez quelques minutes.' : /fetch/i.test(m) ? 'Pas de connexion internet.' : m || 'Connexion impossible.');
     } finally {
       setBusy(false);
     }
@@ -54,14 +55,14 @@ export default function LoginModal({ open, onClose }: { open: boolean; onClose: 
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
-          <label className="label">Adresse e-mail</label>
-          <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@kkc.cd" required autoFocus />
+          <label className="label" htmlFor="login-email">Adresse e-mail</label>
+          <input id="login-email" autoComplete="username" className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@kkc.cd" required autoFocus />
         </div>
         <div>
-          <label className="label">Mot de passe</label>
-          <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
+          <label className="label" htmlFor="login-password">Mot de passe</label>
+          <input id="login-password" autoComplete="current-password" className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
         </div>
-        {error && <p className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm text-rose-300">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-rose-500/15 px-3 py-2 text-sm text-rose-300">{error}</p>}
         <button type="submit" className="btn-primary w-full" disabled={busy}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} Se connecter
         </button>

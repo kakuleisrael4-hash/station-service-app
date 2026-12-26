@@ -558,14 +558,14 @@ begin
         + coalesce((select sum(amount) from public.debt_payments where currency='FC'),0)
         + coalesce((select sum(amount) from public.cash_entries where currency='FC'),0)
         + v_exch_fc
-        - coalesce((select sum(amount) from public.expenses where report_id is null and currency='FC'),0)
+        - coalesce((select sum(amount) from public.expenses where report_id is null),0)
         - coalesce((select sum(montant_paye_fc) from public.salary_payments),0)
         - coalesce((select sum(case when status in ('livre','partielle') then purchase_price else deposit end) from public.supplier_orders),0);
   v_usd := coalesce((select sum(total_usd) from public.reports where status='valide' and closed),0)
         + coalesce((select sum(amount) from public.debt_payments where currency='USD'),0)
         + coalesce((select sum(amount) from public.cash_entries where currency='USD'),0)
         + v_exch_usd
-        - coalesce((select sum(amount) from public.expenses where report_id is null and currency='USD'),0)
+        - coalesce((select sum(amount_usd) from public.expenses where report_id is null),0)
         - coalesce((select sum(montant_paye_usd) from public.salary_payments),0);
   v_caisse := v_fc + v_usd * v_taux;
   -- Stock valorisé au prix d'ACHAT (pas le prix de vente) : le Capital ne
@@ -712,18 +712,19 @@ begin
 end $$;
 
 -- Vue paie : net = base - cumul manquants
-create or replace view public.v_payroll as
+create or replace view public.v_payroll with (security_invoker = on) as
   select id, display_name, base_salary, cumul_manquants_mois,
          (base_salary - cumul_manquants_mois) as net_a_payer
   from public.pompiste_profiles where active;
 
--- 10) Auto-création du profil (rôle viewer) à chaque inscription Supabase Auth.
+-- 10) Auto-création du profil à chaque inscription Supabase Auth. Rôle le moins
+--     privilégié : sans fiche liée, un « pompiste » ne lit aucune donnée.
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into public.users (id, email, full_name, role)
   values (new.id, new.email,
-          coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)), 'viewer')
+          coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)), 'pompiste')
   on conflict (id) do nothing;
   return new;
 end $$;

@@ -1,10 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AppUser, Attachment, LandingContent, OrderStatus, PompisteProfile, Pump, ReportDraft, Role, Settings } from '@/types';
 import { getDb, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StationData } from '@/lib/db';
+import { useAuth } from './AuthContext';
+import { toast } from '@/components/Toaster';
 import { DEFAULT_LANDING, DEFAULT_SETTINGS } from '@/constants';
 
 interface DataCtx extends StationData {
   ready: boolean;
+  /** Dernier rechargement échoué : les données affichées peuvent dater. */
+  stale: boolean;
   refresh: () => Promise<void>;
   createReport: (draft: ReportDraft, author: AppUser) => Promise<void>;
   closeDay: (reportIds: string[]) => Promise<void>;
@@ -75,94 +79,117 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const db = getDb();
   const [data, setData] = useState<StationData>(EMPTY);
   const [ready, setReady] = useState(false);
-  const mounted = useRef(true);
+
+  const [stale, setStale] = useState(false);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const latest = useRef(0);
 
   const refresh = useCallback(async () => {
-    const fresh = await db.loadAll();
-    if (mounted.current) setData(fresh);
+    const turn = ++latest.current;
+    try {
+      // Strict : une lecture partielle afficherait des zéros à la place des
+      // vrais soldes. En cas d'échec, on garde les dernières données connues.
+      const fresh = await db.loadAll({ strict: true });
+      if (turn === latest.current) { setData(fresh); setStale(false); setReady(true); }
+    } catch {
+      if (turn === latest.current) setStale(true);
+    }
   }, [db]);
 
+  /** Exécute une écriture, signale son résultat, puis recharge l'état. */
+  const run = useCallback(async (job: () => Promise<unknown>, success?: string) => {
+    try {
+      await job();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      toast('error', /failed to fetch|networkerror|load failed/i.test(m)
+        ? 'Connexion perdue. Vérifiez si l\'opération est passée avant de recommencer.'
+        : m || 'Opération impossible.');
+      throw e;
+    }
+    if (success) toast('success', success);
+    await refresh();
+  }, [refresh]);
+
+  // Rechargé à chaque changement de compte : rien d'un utilisateur ne reste en
+  // mémoire pour le suivant, et les données arrivent dès la connexion.
   useEffect(() => {
-    mounted.current = true;
-    refresh().finally(() => mounted.current && setReady(true));
-    // Temps réel : toute mutation (locale ou Supabase) recharge l'état.
-    const unsub = db.subscribe(() => {
-      refresh();
-    });
-    return () => {
-      mounted.current = false;
-      unsub();
-    };
-  }, [db, refresh]);
+    setData((d) => ({ ...EMPTY, landing: d.landing }));
+    setReady(false);
+    setStale(false);
+    refresh();
+    // Une clôture émet des dizaines d'événements : un seul rechargement suffit.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsub = db.subscribe(() => { clearTimeout(timer); timer = setTimeout(refresh, 600); });
+    window.addEventListener('online', refresh);
+    return () => { latest.current++; clearTimeout(timer); unsub(); window.removeEventListener('online', refresh); };
+  }, [db, refresh, userId]);
 
   const createReport = useCallback(
     async (draft: ReportDraft, author: AppUser) => {
-      await db.createReport(draft, author);
-      await refresh();
+      await run(() => db.createReport(draft, author));
     },
-    [db, refresh],
+    [db, run],
   );
 
-  const closeDay = useCallback(async (reportIds: string[]) => { await db.closeDay(reportIds); await refresh(); }, [db, refresh]);
-  const deleteReport = useCallback(async (reportId: string) => { await db.deleteReport(reportId); await refresh(); }, [db, refresh]);
-  const deleteClosing = useCallback(async (closingId: string) => { await db.deleteClosing(closingId); await refresh(); }, [db, refresh]);
+  const closeDay = useCallback(async (reportIds: string[]) => { await run(() => db.closeDay(reportIds), 'Journée clôturée.'); }, [db, run]);
+  const deleteReport = useCallback(async (reportId: string) => { await run(() => db.deleteReport(reportId), 'Rapport supprimé.'); }, [db, run]);
+  const deleteClosing = useCallback(async (closingId: string) => { await run(() => db.deleteClosing(closingId), 'Clôture supprimée.'); }, [db, run]);
 
   const updateSalary = useCallback(
     async (pompisteId: string, salary: SalaryParts, changedBy: AppUser) => {
-      await db.updateSalary(pompisteId, salary, changedBy);
-      await refresh();
+      await run(() => db.updateSalary(pompisteId, salary, changedBy), 'Salaire enregistré.');
     },
-    [db, refresh],
+    [db, run],
   );
 
   const paySalary = useCallback(
     async (input: SalaryPaymentInput, paidBy: AppUser) => {
-      await db.paySalary(input, paidBy);
-      await refresh();
+      await run(() => db.paySalary(input, paidBy), 'Paiement enregistré.');
     },
-    [db, refresh],
+    [db, run],
   );
 
   const markNotificationRead = useCallback(
     async (id: string) => {
-      await db.markNotificationRead(id);
-      await refresh();
+      await run(() => db.markNotificationRead(id));
     },
-    [db, refresh],
+    [db, run],
   );
 
-  const addExpenseCategory = useCallback(async (name: string, color: string) => { await db.addExpenseCategory(name, color); await refresh(); }, [db, refresh]);
-  const deleteExpenseCategory = useCallback(async (id: string) => { await db.deleteExpenseCategory(id); await refresh(); }, [db, refresh]);
-  const addExpense = useCallback(async (input: NewExpenseInput) => { await db.addExpense(input); await refresh(); }, [db, refresh]);
-  const deleteExpense = useCallback(async (id: string) => { await db.deleteExpense(id); await refresh(); }, [db, refresh]);
-  const addCashEntry = useCallback(async (input: NewCashInput) => { await db.addCashEntry(input); await refresh(); }, [db, refresh]);
-  const deleteCashEntry = useCallback(async (id: string) => { await db.deleteCashEntry(id); await refresh(); }, [db, refresh]);
-  const addCurrencyExchange = useCallback(async (input: NewExchangeInput) => { await db.addCurrencyExchange(input); await refresh(); }, [db, refresh]);
-  const deleteCurrencyExchange = useCallback(async (id: string) => { await db.deleteCurrencyExchange(id); await refresh(); }, [db, refresh]);
-  const addDebt = useCallback(async (input: NewDebtInput) => { await db.addDebt(input); await refresh(); }, [db, refresh]);
-  const addDebtPayment = useCallback(async (debtId: string, amount: number, date: string) => { await db.addDebtPayment(debtId, amount, date); await refresh(); }, [db, refresh]);
-  const createSupplierOrder = useCallback(async (input: NewOrderInput) => { await db.createSupplierOrder(input); await refresh(); }, [db, refresh]);
-  const setOrderStatus = useCallback(async (orderId: string, status: OrderStatus) => { await db.setOrderStatus(orderId, status); await refresh(); }, [db, refresh]);
-  const deliverOrder = useCallback(async (orderId: string, deliveredVolume: number, keepResidual: boolean) => { await db.deliverOrder(orderId, deliveredVolume, keepResidual); await refresh(); }, [db, refresh]);
-  const quickDelivery = useCallback(async (cisternId: string, volumeL: number, motif: string) => { await db.quickDelivery(cisternId, volumeL, motif); await refresh(); }, [db, refresh]);
-  const deleteOrder = useCallback(async (orderId: string) => { await db.deleteOrder(orderId); await refresh(); }, [db, refresh]);
-  const resetData = useCallback(async () => { await db.resetData(); await refresh(); }, [db, refresh]);
-  const addStockLog = useCallback(async (cisternId: string, physicalL: number, note: string, adjust: boolean) => { await db.addStockLog(cisternId, physicalL, note, adjust); await refresh(); }, [db, refresh]);
-  const addAnnouncement = useCallback(async (title: string, body: string, author: AppUser, attachments?: Attachment[]) => { await db.addAnnouncement(title, body, author, attachments); await refresh(); }, [db, refresh]);
-  const deleteAnnouncement = useCallback(async (id: string) => { await db.deleteAnnouncement(id); await refresh(); }, [db, refresh]);
+  const addExpenseCategory = useCallback(async (name: string, color: string) => { await run(() => db.addExpenseCategory(name, color)); }, [db, run]);
+  const deleteExpenseCategory = useCallback(async (id: string) => { await run(() => db.deleteExpenseCategory(id)); }, [db, run]);
+  const addExpense = useCallback(async (input: NewExpenseInput) => { await run(() => db.addExpense(input), 'Dépense enregistrée.'); }, [db, run]);
+  const deleteExpense = useCallback(async (id: string) => { await run(() => db.deleteExpense(id), 'Dépense supprimée.'); }, [db, run]);
+  const addCashEntry = useCallback(async (input: NewCashInput) => { await run(() => db.addCashEntry(input), 'Apport enregistré.'); }, [db, run]);
+  const deleteCashEntry = useCallback(async (id: string) => { await run(() => db.deleteCashEntry(id), 'Apport supprimé.'); }, [db, run]);
+  const addCurrencyExchange = useCallback(async (input: NewExchangeInput) => { await run(() => db.addCurrencyExchange(input), 'Échange enregistré.'); }, [db, run]);
+  const deleteCurrencyExchange = useCallback(async (id: string) => { await run(() => db.deleteCurrencyExchange(id), 'Échange supprimé.'); }, [db, run]);
+  const addDebt = useCallback(async (input: NewDebtInput) => { await run(() => db.addDebt(input), 'Dette enregistrée.'); }, [db, run]);
+  const addDebtPayment = useCallback(async (debtId: string, amount: number, date: string) => { await run(() => db.addDebtPayment(debtId, amount, date), 'Remboursement enregistré.'); }, [db, run]);
+  const createSupplierOrder = useCallback(async (input: NewOrderInput) => { await run(() => db.createSupplierOrder(input), 'Commande enregistrée.'); }, [db, run]);
+  const setOrderStatus = useCallback(async (orderId: string, status: OrderStatus) => { await run(() => db.setOrderStatus(orderId, status)); }, [db, run]);
+  const deliverOrder = useCallback(async (orderId: string, deliveredVolume: number, keepResidual: boolean) => { await run(() => db.deliverOrder(orderId, deliveredVolume, keepResidual), 'Livraison enregistrée.'); }, [db, run]);
+  const quickDelivery = useCallback(async (cisternId: string, volumeL: number, motif: string) => { await run(() => db.quickDelivery(cisternId, volumeL, motif), 'Livraison enregistrée.'); }, [db, run]);
+  const deleteOrder = useCallback(async (orderId: string) => { await run(() => db.deleteOrder(orderId), 'Commande supprimée.'); }, [db, run]);
+  const resetData = useCallback(async () => { await run(() => db.resetData()); }, [db, run]);
+  const addStockLog = useCallback(async (cisternId: string, physicalL: number, note: string, adjust: boolean) => { await run(() => db.addStockLog(cisternId, physicalL, note, adjust), 'Relevé enregistré.'); }, [db, run]);
+  const addAnnouncement = useCallback(async (title: string, body: string, author: AppUser, attachments?: Attachment[]) => { await run(() => db.addAnnouncement(title, body, author, attachments), 'Communiqué publié.'); }, [db, run]);
+  const deleteAnnouncement = useCallback(async (id: string) => { await run(() => db.deleteAnnouncement(id), 'Communiqué supprimé.'); }, [db, run]);
   const uploadAttachment = useCallback((file: File) => db.uploadAttachment(file), [db]);
-  const updateSettings = useCallback(async (patch: Partial<Settings>) => { await db.updateSettings(patch); await refresh(); }, [db, refresh]);
-  const updatePump = useCallback(async (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => { await db.updatePump(pumpId, patch); await refresh(); }, [db, refresh]);
-  const updateCisternCapacity = useCallback(async (cisternId: string, capacityL: number) => { await db.updateCisternCapacity(cisternId, capacityL); await refresh(); }, [db, refresh]);
-  const addPompiste = useCallback(async (input: NewPompisteInput) => { await db.addPompiste(input); await refresh(); }, [db, refresh]);
-  const deletePompiste = useCallback(async (pompisteId: string) => { await db.deletePompiste(pompisteId); await refresh(); }, [db, refresh]);
-  const updatePompiste = useCallback(async (id: string, patch: Partial<PompisteProfile>) => { await db.updatePompiste(id, patch); await refresh(); }, [db, refresh]);
-  const updateUserRole = useCallback(async (userId: string, role: Role) => { await db.updateUserRole(userId, role); await refresh(); }, [db, refresh]);
-  const updateLanding = useCallback(async (content: LandingContent) => { await db.updateLanding(content); await refresh(); }, [db, refresh]);
+  const updateSettings = useCallback(async (patch: Partial<Settings>) => { await run(() => db.updateSettings(patch), 'Réglages enregistrés.'); }, [db, run]);
+  const updatePump = useCallback(async (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => { await run(() => db.updatePump(pumpId, patch)); }, [db, run]);
+  const updateCisternCapacity = useCallback(async (cisternId: string, capacityL: number) => { await run(() => db.updateCisternCapacity(cisternId, capacityL)); }, [db, run]);
+  const addPompiste = useCallback(async (input: NewPompisteInput) => { await run(() => db.addPompiste(input), 'Compte créé.'); }, [db, run]);
+  const deletePompiste = useCallback(async (pompisteId: string) => { await run(() => db.deletePompiste(pompisteId), 'Compte supprimé.'); }, [db, run]);
+  const updatePompiste = useCallback(async (id: string, patch: Partial<PompisteProfile>) => { await run(() => db.updatePompiste(id, patch)); }, [db, run]);
+  const updateUserRole = useCallback(async (userId: string, role: Role) => { await run(() => db.updateUserRole(userId, role), 'Rôle modifié.'); }, [db, run]);
+  const updateLanding = useCallback(async (content: LandingContent) => { await run(() => db.updateLanding(content)); }, [db, run]);
   const uploadImage = useCallback((file: File) => db.uploadImage(file), [db]);
 
   return (
-    <Ctx.Provider value={{ ...data, ready, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
+    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
       {children}
     </Ctx.Provider>
   );

@@ -13,6 +13,18 @@ import { fileToBlob } from './files';
 
 const n = (v: unknown) => (v == null ? 0 : Number(v));
 
+const TIMEOUT_MS = 20_000;
+
+/** Supabase renvoie ses erreurs au lieu de les lever : à appliquer à toute écriture. */
+function must<T extends { error: { message: string } | null }>(res: T): T {
+  if (res.error) throw new Error(res.error.message);
+  return res;
+}
+
+/** Lecture avec délai maximal. Les nouvelles tentatives sont déjà faites par
+ *  postgrest-js (lectures seulement : rejouer une écriture la doublerait). */
+const read = <T,>(query: (signal: AbortSignal) => PromiseLike<T>): PromiseLike<T> => query(AbortSignal.timeout(TIMEOUT_MS));
+
 function mapReport(row: any, readings: any[], expenses: any[]): Report {
   return {
     id: row.id,
@@ -65,15 +77,20 @@ export function createSupabaseDb(url: string, key: string): StationDB {
   async function fetchProfile(id: string, email: string): Promise<AppUser> {
     const { data } = await sb.from('users').select('*').eq('id', id).single();
     const { data: pp } = await sb.from('pompiste_profiles').select('id').eq('user_id', id).maybeSingle();
-    return { id, email: data?.email ?? email, full_name: data?.full_name ?? email, role: data?.role ?? 'viewer', avatar_url: data?.avatar_url, pompiste_id: pp?.id ?? null };
+    return { id, email: data?.email ?? email, full_name: data?.full_name ?? email, role: data?.role ?? 'pompiste', avatar_url: data?.avatar_url, pompiste_id: pp?.id ?? null };
   }
 
   return {
     isMock: false,
 
     async getSession() {
-      const { data } = await sb.auth.getUser();
-      return data.user ? fetchProfile(data.user.id, data.user.email ?? '') : null;
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return null;
+      const { data, error } = await sb.auth.getUser();
+      // Réseau coupé : la session locale suffit à garder l'écran ouvert, les
+      // données restent protégées par la RLS côté serveur.
+      const user = data.user ?? (error?.name === 'AuthRetryableFetchError' ? session.user : null);
+      return user ? fetchProfile(user.id, user.email ?? '') : null;
     },
     async signIn(email, password) {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -89,9 +106,11 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         const rows: any[] = [];
         let total = 0;
         for (;;) {
-          let q = sb.from(table).select('*', rows.length ? undefined : { count: 'exact' });
-          for (const [col, ascending] of order) q = q.order(col, { ascending });
-          const { data, error, count } = await q.order(key).range(rows.length, rows.length + 999);
+          const { data, error, count } = await read((signal) => {
+            let q = sb.from(table).select('*', rows.length ? undefined : { count: 'exact' });
+            for (const [col, ascending] of order) q = q.order(col, { ascending });
+            return q.order(key).range(rows.length, rows.length + 999).abortSignal(signal);
+          });
           if (error) {
             if (opts?.strict) throw new Error(`Lecture de « ${table} » impossible : ${error.message}`);
             return { data: rows };
@@ -101,33 +120,39 @@ export function createSupabaseDb(url: string, key: string): StationDB {
           if (!data?.length || rows.length >= total) return { data: rows };
         }
       };
+      // Visiteur non connecté : seuls la vitrine et les prix de vente lui sont
+      // accessibles, inutile d'interroger les tables protégées.
+      const { data: { session } } = await sb.auth.getSession();
+      const none = Promise.resolve({ data: [] as any[] });
+      const guarded: typeof all = session ? all : () => none;
       const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow] =
         await Promise.all([
-          all('users'),
-          all('pompiste_profiles', [['display_name', true]]),
-          all('reports', [['report_date', false]]),
-          all('report_pump_readings'),
-          all('expenses', [['date', false]]),
-          all('cisterns', [['name', true]]),
-          all('pumps', [['label', true]]),
-          all('fuel_movements', [['created_at', false]]),
-          all('expense_categories', [['name', true]]),
-          all('debts', [['date', false]]),
-          all('debt_payments'),
-          all('supplier_orders', [['order_date', false]]),
-          all('cash_entries', [['date', false]]),
-          all('currency_exchanges', [['date', false]]),
-          all('daily_closings', [['closed_at', false]]),
-          all('capital_history', [], 'date'),
-          all('stock_logs', [['created_at', false]]),
-          all('announcements', [['created_at', false]]),
-          sb.from('settings').select('*').limit(1).maybeSingle(),
-          all('notifications', [['created_at', false]]),
-          all('salary_history', [['changed_at', false]]),
-          all('salary_payments', [['date_paiement', false]]),
-          sb.from('landing_page_content').select('*').limit(1).maybeSingle(),
+          guarded('users'),
+          guarded('pompiste_profiles', [['display_name', true]]),
+          guarded('reports', [['report_date', false]]),
+          guarded('report_pump_readings'),
+          guarded('expenses', [['date', false]]),
+          guarded('cisterns', [['name', true]]),
+          guarded('pumps', [['label', true]]),
+          guarded('fuel_movements', [['created_at', false]]),
+          guarded('expense_categories', [['name', true]]),
+          guarded('debts', [['date', false]]),
+          guarded('debt_payments'),
+          guarded('supplier_orders', [['order_date', false]]),
+          guarded('cash_entries', [['date', false]]),
+          guarded('currency_exchanges', [['date', false]]),
+          guarded('daily_closings', [['closed_at', false]]),
+          guarded('capital_history', [], 'date'),
+          guarded('stock_logs', [['created_at', false]]),
+          guarded('announcements', [['created_at', false]]),
+          read<any>((signal) => (session ? sb.from('settings').select('*').limit(1).abortSignal(signal).maybeSingle() : sb.rpc('public_prices').abortSignal(signal))),
+          guarded('notifications', [['created_at', false]]),
+          guarded('salary_history', [['changed_at', false]]),
+          guarded('salary_payments', [['date_paiement', false]]),
+          read<any>((signal) => sb.from('landing_page_content').select('*').limit(1).abortSignal(signal).maybeSingle()),
         ]);
-      if (opts?.strict && settingsRow.error) throw new Error(`Lecture des paramètres impossible : ${settingsRow.error.message}`);
+      if (opts?.strict && landingRow.error) throw new Error(`Lecture de la vitrine impossible : ${landingRow.error.message}`);
+      if (opts?.strict && session && settingsRow.error) throw new Error(`Lecture des paramètres impossible : ${settingsRow.error.message}`);
       const s = settingsRow.data as any;
       const l = landingRow.data as any;
       return {
@@ -191,18 +216,19 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       }).select().single();
       if (error || !ins) throw new Error(error?.message ?? 'Création du rapport impossible.');
 
-      await sb.from('report_pump_readings').insert(
+      try {
+      must(await sb.from('report_pump_readings').insert(
         draft.pumps.map((p) => ({ report_id: ins.id, pump_id: p.pump_id, index_open: p.index_open, index_close: p.index_close, rc_liters: p.rc_liters || 0 })),
-      );
+      ));
       if (draft.expenses.length) {
-        await sb.from('expenses').insert(draft.expenses.map((e) => ({ report_id: ins.id, category_id: e.category_id, description: e.description, amount: e.amount || 0, amount_usd: e.amount_usd || 0, currency: 'FC', date: draft.report_date })));
+        must(await sb.from('expenses').insert(draft.expenses.map((e) => ({ report_id: ins.id, category_id: e.category_id, description: e.description, amount: e.amount || 0, amount_usd: e.amount_usd || 0, currency: 'FC', date: draft.report_date }))));
       }
       const debtsToInsert = draft.debts.filter((d) => d.total_amount > 0);
       if (debtsToInsert.length) {
-        await sb.from('debts').insert(debtsToInsert.map((d) => ({
+        must(await sb.from('debts').insert(debtsToInsert.map((d) => ({
           report_id: ins.id, client_name: d.client_name, phone: d.phone, fuel: d.fuel,
           liters: d.liters || 0, total_amount: d.total_amount, currency: d.currency, date: draft.report_date,
-        })));
+        }))));
       }
       const { data: upd, error: upErr } = await sb.from('reports')
         .update({
@@ -215,10 +241,19 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       const { data: readings } = await sb.from('report_pump_readings').select('*').eq('report_id', ins.id);
       const { data: exps } = await sb.from('expenses').select('*').eq('report_id', ins.id);
       return mapReport(upd, readings ?? [], exps ?? []);
+      } catch (e) {
+        // Un rapport incomplet (sans index ou sans dépenses) fausserait les
+        // totaux : on retire le brouillon, l'admin peut réessayer.
+        await sb.from('reports').delete().eq('id', ins.id).eq('status', 'brouillon');
+        throw e;
+      }
     },
 
     async closeDay(reportIds) {
       if (!reportIds.length) return;
+      const rpc = await sb.rpc('close_day', { p_report_ids: reportIds });
+      if (rpc.error?.code !== 'PGRST202') { must(rpc); return; }
+      // Repli tant que migration_security_hardening.sql n'est pas appliquée.
       // Totaux des rapports sélectionnés (avant clôture)
       const { data: rows } = await sb.from('reports').select('*').in('id', reportIds).eq('closed', false);
       const sel = rows ?? [];
@@ -230,11 +265,11 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       // Clôture -> le trigger applique stock/RH/closed_at par rapport
       const { error } = await sb.from('reports').update({ closed: true }).in('id', sel.map((r: any) => r.id)).eq('closed', false);
       if (error) throw new Error(error.message);
-      await sb.from('daily_closings').insert({
+      must(await sb.from('daily_closings').insert({
         report_ids: sel.map((r: any) => r.id), report_count: sel.length,
         total_super_l: t.sup, total_gasoil_l: t.gas, total_volume_l: t.sup + t.gas,
         total_encaisse: t.enc, total_benefice: t.ben,
-      });
+      }));
     },
     async deleteOrder(orderId) {
       // Fonction SQL transactionnelle : rollback stock si livrée + snapshot capital.
@@ -295,7 +330,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
     },
     async deleteExpenseCategory(id) {
       // Dé-catégorise les dépenses liées, puis supprime la catégorie.
-      await sb.from('expenses').update({ category_id: null }).eq('category_id', id);
+      must(await sb.from('expenses').update({ category_id: null }).eq('category_id', id));
       const { error } = await sb.from('expense_categories').delete().eq('id', id);
       if (error) throw new Error(error.message);
     },
@@ -355,13 +390,13 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (error) throw new Error(error.message);
     },
     async addStockLog(cisternId, physicalL, note, adjust) {
-      const { data: cit } = await sb.from('cisterns').select('current_l').eq('id', cisternId).single();
+      const { data: cit } = must(await sb.from('cisterns').select('current_l').eq('id', cisternId).single());
       const theoretical = n(cit?.current_l);
       const ecart = physicalL - theoretical;
-      await sb.from('stock_logs').insert({ cistern_id: cisternId, theoretical_l: theoretical, physical_l: physicalL, ecart, note });
+      must(await sb.from('stock_logs').insert({ cistern_id: cisternId, theoretical_l: theoretical, physical_l: physicalL, ecart, note }));
       if (adjust && ecart !== 0) {
-        await sb.from('cisterns').update({ current_l: physicalL, updated_at: new Date().toISOString() }).eq('id', cisternId);
-        await sb.from('fuel_movements').insert({ cistern_id: cisternId, kind: ecart > 0 ? 'entree' : 'sortie', volume_l: Math.abs(ecart), source: 'ajustement', label: 'Ajustement au relevé physique' });
+        must(await sb.from('cisterns').update({ current_l: physicalL, updated_at: new Date().toISOString() }).eq('id', cisternId));
+        must(await sb.from('fuel_movements').insert({ cistern_id: cisternId, kind: ecart > 0 ? 'entree' : 'sortie', volume_l: Math.abs(ecart), source: 'ajustement', label: 'Ajustement au relevé physique' }));
       }
     },
     async addAnnouncement(title, body, author, attachments = []) {
@@ -369,18 +404,18 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (error) throw new Error(error.message);
     },
     async deleteAnnouncement(id) {
-      await sb.from('announcements').delete().eq('id', id);
+      must(await sb.from('announcements').delete().eq('id', id));
     },
     async updateSettings(patch) {
       const { data: cur } = await sb.from('settings').select('id').limit(1).maybeSingle();
-      if (cur?.id) await sb.from('settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', cur.id);
-      else await sb.from('settings').insert({ ...patch });
+      if (cur?.id) must(await sb.from('settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', cur.id));
+      else must(await sb.from('settings').insert({ ...patch }));
       // synchronise les prix de vente des citernes
-      if (patch.gasoil_price != null) await sb.from('cisterns').update({ sale_price_fc: patch.gasoil_price }).eq('fuel', 'gasoil');
-      if (patch.essence_price != null) await sb.from('cisterns').update({ sale_price_fc: patch.essence_price }).eq('fuel', 'super');
+      if (patch.gasoil_price != null) must(await sb.from('cisterns').update({ sale_price_fc: patch.gasoil_price }).eq('fuel', 'gasoil'));
+      if (patch.essence_price != null) must(await sb.from('cisterns').update({ sale_price_fc: patch.essence_price }).eq('fuel', 'super'));
     },
     async updatePump(pumpId, patch) {
-      await sb.from('pumps').update(patch).eq('id', pumpId);
+      must(await sb.from('pumps').update(patch).eq('id', pumpId));
     },
     async updateCisternCapacity(cisternId, capacityL) {
       const { error } = await sb.from('cisterns').update({ capacity_l: capacityL, updated_at: new Date().toISOString() }).eq('id', cisternId);
@@ -414,24 +449,24 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (!res.ok || (out as any)?.error) throw new Error((out as any)?.error || `Suppression impossible (HTTP ${res.status}).`);
     },
     async updatePompiste(id, patch) {
-      await sb.from('pompiste_profiles').update(patch).eq('id', id);
+      must(await sb.from('pompiste_profiles').update(patch).eq('id', id));
     },
     async updateUserRole(userId, role) {
-      await sb.from('users').update({ role }).eq('id', userId);
+      must(await sb.from('users').update({ role }).eq('id', userId));
     },
     async updateLanding(content) {
       // Singleton (id=true). En prod, les images sont d'abord téléversées vers
       // Storage et `content` ne contient que des URLs publiques.
       const { data: cur } = await sb.from('landing_page_content').select('id').limit(1).maybeSingle();
       const payload = { ...content, updated_at: new Date().toISOString() };
-      if (cur?.id != null) await sb.from('landing_page_content').update(payload).eq('id', cur.id);
-      else await sb.from('landing_page_content').insert({ ...payload, id: true });
+      if (cur?.id != null) must(await sb.from('landing_page_content').update(payload).eq('id', cur.id));
+      else must(await sb.from('landing_page_content').insert({ ...payload, id: true }));
     },
     async uploadImage(file) {
       // Compresse puis téléverse vers le bucket Storage public « landing ».
       const blob = await fileToBlob(file);
       const ext = blob.type === 'image/png' ? 'png' : 'jpg';
-      const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const path = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
       const { error } = await sb.storage.from('landing').upload(path, blob, { contentType: blob.type, upsert: false });
       if (error) throw new Error("Upload impossible. Le bucket « landing » existe-t-il ? Exécutez supabase/storage.sql. (" + error.message + ')');
       return sb.storage.from('landing').getPublicUrl(path).data.publicUrl;
@@ -441,7 +476,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       // Téléverse le fichier BRUT (images non recompressées, vidéos/docs tels quels)
       // vers le bucket « station-media-attachments », en préservant le nom & le type.
       const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const path = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
       const contentType = file.type || 'application/octet-stream';
       const { error } = await sb.storage.from('station-media-attachments').upload(path, file, { contentType, upsert: false });
       if (error) throw new Error("Téléversement impossible. Le bucket « station-media-attachments » existe-t-il ? Exécutez supabase/migration_announcements_media.sql. (" + error.message + ')');
@@ -450,7 +485,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
     },
 
     async markNotificationRead(id) {
-      await sb.from('notifications').update({ read: true }).eq('id', id);
+      must(await sb.from('notifications').update({ read: true }).eq('id', id));
     },
 
     subscribe(cb) {

@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -31,7 +29,7 @@
   --color-slate-200: 226 232 240;
   --color-slate-300: 203 213 225;
   --color-slate-400: 148 163 184; /* texte secondaire (labels, dates) */
-  --color-slate-500: 100 116 139;
+  --color-slate-500: 128 143 166; /* 4,5:1 minimum sur les cartes (WCAG AA) */
   --color-slate-600: 71 85 105;
   --color-slate-700: 51 65 85;    /* bordures d'inputs */
   --color-slate-800: 30 41 59;
@@ -56,7 +54,7 @@
   --color-slate-200: 51 65 85;
   --color-slate-300: 71 85 105;
   --color-slate-400: 100 116 139;
-  --color-slate-500: 148 163 184;
+  --color-slate-500: 100 116 139;
   --color-slate-600: 203 213 225;
   --color-slate-700: 226 232 240;
   --color-slate-800: 241 245 249;
@@ -302,6 +300,11 @@ button, [role='button'], nav a {
   user-select: none;
 }
 img, svg, video, canvas { max-width: 100%; }
+
+:where(button, a, input, select, textarea, [tabindex='0']):focus-visible {
+  outline: 2px solid #fb923c;
+  outline-offset: 2px;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

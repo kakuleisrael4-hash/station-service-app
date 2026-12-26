@@ -54,7 +54,7 @@ export default function SettingsPanel() {
   const [newP, setNewP] = useState(blankP);
   const [addingP, setAddingP] = useState(false);
   const [addErr, setAddErr] = useState<string | null>(null);
-  const canAddP = newP.display_name.trim() && newP.email.trim() && newP.password.length >= 6;
+  const canAddP = newP.display_name.trim() && newP.email.trim() && newP.password.length >= 10;
   async function addNewPompiste() {
     if (!canAddP) return;
     setAddingP(true); setAddErr(null);
@@ -178,7 +178,7 @@ export default function SettingsPanel() {
           <div className="grid gap-2 sm:grid-cols-3">
             <input className="field !py-2" placeholder="Nom complet *" value={newP.display_name} onChange={(e) => setNewP({ ...newP, display_name: e.target.value })} />
             <input className="field !py-2" type="email" placeholder="E-mail de connexion *" value={newP.email} onChange={(e) => setNewP({ ...newP, email: e.target.value })} />
-            <input className="field !py-2" type="text" placeholder="Mot de passe initial * (6+ car.)" value={newP.password} onChange={(e) => setNewP({ ...newP, password: e.target.value })} />
+            <input className="field !py-2" type="text" placeholder="Mot de passe initial * (10+ car.)" value={newP.password} onChange={(e) => setNewP({ ...newP, password: e.target.value })} />
             <input className="field !py-2" placeholder="Téléphone" value={newP.phone} onChange={(e) => setNewP({ ...newP, phone: e.target.value })} />
             <input type="number" className="field !py-2" placeholder="Salaire FC" value={newP.base_salary} onChange={(e) => setNewP({ ...newP, base_salary: e.target.value })} />
             <input type="number" className="field !py-2" placeholder="Salaire USD" value={newP.base_salary_usd} onChange={(e) => setNewP({ ...newP, base_salary_usd: e.target.value })} />

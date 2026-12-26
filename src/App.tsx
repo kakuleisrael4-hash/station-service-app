@@ -1,10 +1,16 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { useAuth } from './context/AuthContext';
 import LandingPage from './pages/LandingPage';
-import AdminDashboard from './pages/admin/AdminDashboard';
-import PompisteDashboard from './pages/pompiste/PompisteDashboard';
-import ViewerDashboard from './pages/viewer/ViewerDashboard';
+import Toaster from './components/Toaster';
+import { useData } from './context/DataContext';
 import { Fuel } from 'lucide-react';
+
+// Chargés à la demande : la vitrine publique n'embarque ni les graphiques ni l'administration.
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const PompisteDashboard = lazy(() => import('./pages/pompiste/PompisteDashboard'));
+const ViewerDashboard = lazy(() => import('./pages/viewer/ViewerDashboard'));
 
 /** Squelettes shimmer : cartes translucides parcourues d'une vague lumineuse. */
 function Splash() {
@@ -31,9 +37,23 @@ function Splash() {
   );
 }
 
+/** Premier chargement impossible : mieux vaut le dire que d'afficher des soldes à zéro. */
+function LoadError() {
+  const { refresh } = useData();
+  return (
+    <div role="alert" className="mx-auto grid min-h-screen max-w-sm content-center gap-4 px-6 text-center">
+      <h1 className="text-xl font-bold">Données inaccessibles</h1>
+      <p className="text-slate-400">La connexion au serveur a échoué. Vos données sont intactes.</p>
+      <button onClick={refresh} className="btn-primary">Réessayer</button>
+    </div>
+  );
+}
+
 function Dashboard() {
   const { user, loading } = useAuth();
-  if (loading) return <Splash />;
+  const { ready, stale } = useData();
+  if (user && !ready && stale) return <LoadError />;
+  if (loading || (user && !ready)) return <Splash />;
   if (!user) return <Navigate to="/" replace />;
   switch (user.role) {
     case 'admin':
@@ -49,10 +69,15 @@ function Dashboard() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/dashboard" element={<Dashboard />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <MotionConfig reducedMotion="user">
+      <Suspense fallback={<Splash />}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+      <Toaster />
+    </MotionConfig>
   );
 }

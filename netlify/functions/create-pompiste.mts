@@ -14,16 +14,12 @@ const URL = process.env.SUPABASE_URL || 'https://hdaylxyxvetngelvxzpr.supabase.c
 const ANON = process.env.SUPABASE_ANON_KEY || 'sb_publishable_9jF-u67t9mGDw43DuGWX3Q_g7FuWSkr';
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+// Appelée uniquement par le site lui-même : aucun en-tête CORS, donc aucun
+// autre site ne peut l'utiliser depuis un navigateur.
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 export default async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Méthode non autorisée.' }, 405);
   if (!SERVICE) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY non configurée sur Netlify.' }, 500);
 
@@ -38,9 +34,15 @@ export default async (req: Request) => {
     if (prof?.role !== 'admin') return json({ error: "Action réservée à l'administrateur." }, 403);
 
     // 2) Créer le compte Auth (email confirmé d'office).
-    const { email, password, display_name, phone, base_salary, base_salary_usd } = await req.json();
-    if (!email || !password) return json({ error: 'E-mail et mot de passe requis.' }, 400);
-    if (String(password).length < 6) return json({ error: 'Mot de passe trop court (6 caractères min).' }, 400);
+    const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const email = text(b?.email, 254).toLowerCase(), display_name = text(b?.display_name, 100), phone = text(b?.phone, 40);
+    const password = typeof b?.password === 'string' ? b.password : '';
+    const base_salary = Number(b?.base_salary ?? 0), base_salary_usd = Number(b?.base_salary_usd ?? 0);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'E-mail invalide.' }, 400);
+    if (!display_name) return json({ error: 'Nom requis.' }, 400);
+    if (password.length < 10 || password.length > 72) return json({ error: 'Mot de passe : 10 à 72 caractères.' }, 400);
+    if (![base_salary, base_salary_usd].every((x) => Number.isFinite(x) && x >= 0 && x < 1e12)) return json({ error: 'Salaire invalide.' }, 400);
 
     const { data: created, error: cErr } = await admin.auth.admin.createUser({
       email, password, email_confirm: true, user_metadata: { full_name: display_name },
@@ -49,14 +51,16 @@ export default async (req: Request) => {
     const id = created.user.id;
 
     // 3) Rôle pompiste + fiche RH liée (rollback du compte si la fiche échoue).
-    await admin.from('users').upsert({ id, email, full_name: display_name, role: 'pompiste' }, { onConflict: 'id' });
+    const { error: uErr } = await admin.from('users').upsert({ id, email, full_name: display_name, role: 'pompiste' }, { onConflict: 'id' });
+    if (uErr) { await admin.auth.admin.deleteUser(id); return json({ error: 'Rôle non attribué, compte annulé : ' + uErr.message }, 400); }
     const { error: pErr } = await admin.from('pompiste_profiles').insert({
-      user_id: id, display_name, phone: phone ?? null, base_salary: base_salary ?? 0, base_salary_usd: base_salary_usd ?? 0,
+      user_id: id, display_name, phone: phone || null, base_salary, base_salary_usd,
     });
     if (pErr) { await admin.auth.admin.deleteUser(id); return json({ error: 'Fiche RH non créée : ' + pErr.message }, 400); }
 
     return json({ ok: true, user_id: id });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error(e);
+    return json({ error: 'Erreur interne. Réessayez.' }, 500);
   }
 };

@@ -160,8 +160,8 @@ export default function NewReportForm() {
       await createReport({ ...d, final_stars: stars, montant_ecart: c.ecart, decision_imputation: decision }, user);
       setDone(true);
       setTimeout(() => { setF(blank); setStars(null); setDone(false); }, 1800);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Enregistrement impossible.');
+    } catch {
+      // Erreur déjà affichée ; la saisie reste en place pour réessayer.
     } finally { setBusy(false); }
   }
 

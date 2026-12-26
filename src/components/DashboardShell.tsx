@@ -94,6 +94,7 @@ function RefreshButton() {
 export default function DashboardShell({ children, accent }: { children: ReactNode; accent?: string }) {
   const { user, signOut, isMock } = useAuth();
   const navigate = useNavigate();
+  const { stale } = useData();
   useTableLabels();
 
   return (
@@ -134,6 +135,11 @@ export default function DashboardShell({ children, accent }: { children: ReactNo
           </div>
         </div>
       </header>
+      {stale && (
+        <p role="status" className="border-b border-amber-400/30 bg-amber-400/10 px-4 py-2 text-center text-sm font-medium text-amber-300">
+          Connexion perdue : ces chiffres peuvent dater. Mise à jour automatique au retour du réseau.
+        </p>
+      )}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
     </div>
   );

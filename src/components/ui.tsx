@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { Star, X } from 'lucide-react';
 
@@ -11,6 +11,7 @@ export function AnimatedNumber({ value, format, duration = 1500 }: { value: numb
   const fromRef = useRef(0);
   useEffect(() => {
     const from = fromRef.current;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setDisplay(value); fromRef.current = value; return; }
     const start = performance.now();
     let raf = 0;
     const tick = (t: number) => {
@@ -123,6 +124,26 @@ export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', 
  */
 export function Modal({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
   const controls = useDragControls();
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    if (!panel.current?.contains(before)) panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { closeRef.current(); return; }
+      if (e.key !== 'Tab' || !panel.current) return;
+      const f = [...panel.current.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent);
+      const first = f[0], last = f[f.length - 1], at = document.activeElement;
+      if (!first) return;
+      if (e.shiftKey && (at === first || at === panel.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); before?.focus?.(); };
+  }, [open]);
   const sheet = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
   return (
     <AnimatePresence>
@@ -135,7 +156,8 @@ export function Modal({ open, onClose, children, title }: { open: boolean; onClo
         >
           <div className="absolute inset-0 bg-night-950/80 backdrop-blur-sm" onClick={onClose} />
           <motion.div
-            className="card relative z-10 flex max-h-[92dvh] w-full flex-col !rounded-b-none !p-0 sm:max-w-md sm:!rounded-2xl"
+            ref={panel} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} tabIndex={-1}
+            className="card relative z-10 flex outline-none max-h-[92dvh] w-full flex-col !rounded-b-none !p-0 sm:max-w-md sm:!rounded-2xl"
             initial={sheet ? { y: '100%' } : { scale: 0.95, y: 14, opacity: 0 }}
             animate={sheet ? { y: 0 } : { scale: 1, y: 0, opacity: 1 }}
             exit={sheet ? { y: '100%' } : { scale: 0.95, y: 14, opacity: 0 }}
@@ -147,7 +169,7 @@ export function Modal({ open, onClose, children, title }: { open: boolean; onClo
             <div className="shrink-0 touch-none px-5 pt-3 sm:pt-5" onPointerDown={(e) => sheet && controls.start(e)}>
               <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-white/20 sm:hidden" />
               <div className="flex items-start justify-between gap-3">
-                {title ? <h3 className="text-xl font-bold">{title}</h3> : <span />}
+                {title ? <h3 id={titleId} className="text-xl font-bold">{title}</h3> : <span />}
                 <button onClick={onClose} className="-mr-2 -mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-400" aria-label="Fermer">
                   <X className="h-5 w-5" />
                 </button>
