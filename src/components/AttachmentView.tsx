@@ -24,24 +24,46 @@ const DOC_META: Record<Exclude<Kind, 'image' | 'video'>, { icon: typeof FileIcon
   other: { icon: FileIcon, color: '#94a3b8', label: 'Fichier' },
 };
 
+/** L'attribut `download` est ignoré hors domaine : Supabase Storage force le
+ *  téléchargement via le paramètre ?download=<nom>. */
+function downloadHref(a: Attachment): string {
+  if (!/^https?:/.test(a.file_url)) return a.file_url;
+  return `${a.file_url}${a.file_url.includes('?') ? '&' : '?'}download=${encodeURIComponent(a.file_name)}`;
+}
+
+function DownloadBar({ a }: { a: Attachment }) {
+  return (
+    <div className="mt-1.5 flex items-center gap-2">
+      <p className="min-w-0 flex-1 truncate text-xs text-slate-500" title={a.file_name}>{a.file_name}</p>
+      <a href={downloadHref(a)} download={a.file_name} className="btn-ghost !px-3 !py-1.5 shrink-0 text-xs"><Download className="h-4 w-4" /> Télécharger</a>
+    </div>
+  );
+}
+
 /** Affichage adaptatif d'UNE pièce jointe selon son type. */
 export function AttachmentItem({ a }: { a: Attachment }) {
   const kind = categorize(a);
 
   if (kind === 'image') {
     return (
-      <a href={a.file_url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-white/10">
-        <img src={a.file_url} alt={a.file_name} className="max-h-80 w-full object-contain bg-black/30" loading="lazy" />
-      </a>
+      <div>
+        <a href={a.file_url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-white/10">
+          <img src={a.file_url} alt={a.file_name} className="max-h-80 w-full object-contain bg-black/30" loading="lazy" />
+        </a>
+        <DownloadBar a={a} />
+      </div>
     );
   }
 
   if (kind === 'video') {
     return (
-      <video controls preload="metadata" className="max-h-96 w-full rounded-xl bg-black ring-1 ring-white/10">
-        <source src={a.file_url} type={a.file_type || undefined} />
-        Votre navigateur ne peut pas lire cette vidéo. <a href={a.file_url} className="underline">Télécharger</a>
-      </video>
+      <div>
+        <video controls preload="metadata" className="max-h-96 w-full rounded-xl bg-black ring-1 ring-white/10">
+          <source src={a.file_url} type={a.file_type || undefined} />
+          Votre navigateur ne peut pas lire cette vidéo.
+        </video>
+        <DownloadBar a={a} />
+      </div>
     );
   }
 
@@ -56,9 +78,11 @@ export function AttachmentItem({ a }: { a: Attachment }) {
         <p className="truncate text-sm font-semibold text-slate-200" title={a.file_name}>{a.file_name}</p>
         <p className="text-xs text-slate-500">{meta.label}</p>
       </div>
-      <a href={a.file_url} download={a.file_name} target="_blank" rel="noreferrer"
-        className="btn-ghost !px-3 !py-2 shrink-0" title="Télécharger / Ouvrir">
-        <Download className="h-4 w-4" /> <span className="hidden sm:inline">Ouvrir</span>
+      <a href={a.file_url} target="_blank" rel="noreferrer" className="btn-ghost !px-3 !py-2 shrink-0" title="Ouvrir" aria-label={`Ouvrir ${a.file_name}`}>
+        <ExternalLink className="h-4 w-4" />
+      </a>
+      <a href={downloadHref(a)} download={a.file_name} className="btn-ghost !px-3 !py-2 shrink-0" title="Télécharger" aria-label={`Télécharger ${a.file_name}`}>
+        <Download className="h-4 w-4" /> <span className="hidden sm:inline">Télécharger</span>
       </a>
     </div>
   );

@@ -82,33 +82,52 @@ export function createSupabaseDb(url: string, key: string): StationDB {
     },
     async signOut() { await sb.auth.signOut(); },
 
-    async loadAll(): Promise<StationData> {
+    async loadAll(opts): Promise<StationData> {
+      // PostgREST plafonne chaque réponse (1000 lignes) : on enchaîne les pages
+      // jusqu'au total annoncé. La clé unique en dernier tri évite doublons et trous.
+      const all = async (table: string, order: [string, boolean][] = [], key = 'id'): Promise<{ data: any[] }> => {
+        const rows: any[] = [];
+        let total = 0;
+        for (;;) {
+          let q = sb.from(table).select('*', rows.length ? undefined : { count: 'exact' });
+          for (const [col, ascending] of order) q = q.order(col, { ascending });
+          const { data, error, count } = await q.order(key).range(rows.length, rows.length + 999);
+          if (error) {
+            if (opts?.strict) throw new Error(`Lecture de « ${table} » impossible : ${error.message}`);
+            return { data: rows };
+          }
+          rows.push(...(data ?? []));
+          if (count != null) total = count;
+          if (!data?.length || rows.length >= total) return { data: rows };
+        }
+      };
       const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow] =
         await Promise.all([
-          sb.from('users').select('*'),
-          sb.from('pompiste_profiles').select('*').order('display_name'),
-          sb.from('reports').select('*').order('report_date', { ascending: false }),
-          sb.from('report_pump_readings').select('*'),
-          sb.from('expenses').select('*').order('date', { ascending: false }),
-          sb.from('cisterns').select('*').order('name'),
-          sb.from('pumps').select('*').order('label'),
-          sb.from('fuel_movements').select('*').order('created_at', { ascending: false }),
-          sb.from('expense_categories').select('*').order('name'),
-          sb.from('debts').select('*').order('date', { ascending: false }),
-          sb.from('debt_payments').select('*'),
-          sb.from('supplier_orders').select('*').order('order_date', { ascending: false }),
-          sb.from('cash_entries').select('*').order('date', { ascending: false }),
-          sb.from('currency_exchanges').select('*').order('date', { ascending: false }),
-          sb.from('daily_closings').select('*').order('closed_at', { ascending: false }),
-          sb.from('capital_history').select('*').order('date'),
-          sb.from('stock_logs').select('*').order('created_at', { ascending: false }),
-          sb.from('announcements').select('*').order('created_at', { ascending: false }),
+          all('users'),
+          all('pompiste_profiles', [['display_name', true]]),
+          all('reports', [['report_date', false]]),
+          all('report_pump_readings'),
+          all('expenses', [['date', false]]),
+          all('cisterns', [['name', true]]),
+          all('pumps', [['label', true]]),
+          all('fuel_movements', [['created_at', false]]),
+          all('expense_categories', [['name', true]]),
+          all('debts', [['date', false]]),
+          all('debt_payments'),
+          all('supplier_orders', [['order_date', false]]),
+          all('cash_entries', [['date', false]]),
+          all('currency_exchanges', [['date', false]]),
+          all('daily_closings', [['closed_at', false]]),
+          all('capital_history', [], 'date'),
+          all('stock_logs', [['created_at', false]]),
+          all('announcements', [['created_at', false]]),
           sb.from('settings').select('*').limit(1).maybeSingle(),
-          sb.from('notifications').select('*').order('created_at', { ascending: false }),
-          sb.from('salary_history').select('*').order('changed_at', { ascending: false }),
-          sb.from('salary_payments').select('*').order('date_paiement', { ascending: false }),
+          all('notifications', [['created_at', false]]),
+          all('salary_history', [['changed_at', false]]),
+          all('salary_payments', [['date_paiement', false]]),
           sb.from('landing_page_content').select('*').limit(1).maybeSingle(),
         ]);
+      if (opts?.strict && settingsRow.error) throw new Error(`Lecture des paramètres impossible : ${settingsRow.error.message}`);
       const s = settingsRow.data as any;
       const l = landingRow.data as any;
       return {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat } from 'lucide-react';
+import { Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown } from 'lucide-react';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import DashboardShell from '@/components/DashboardShell';
@@ -22,11 +22,12 @@ import SiteEditor from './SiteEditor';
 import DailyClosing from './DailyClosing';
 import FuelStockManagement from '../shared/FuelStockManagement';
 import CapitalEvolution from '../shared/CapitalEvolution';
+import ExportCenter from '../shared/ExportCenter';
 import { useData } from '@/context/DataContext';
 import { stationRH } from '@/lib/selectors';
 import { fc, liters, shortDate, currentPeriod } from '@/lib/format';
 
-type Tab = 'communique' | 'rapport' | 'historique' | 'cloture' | 'carburant' | 'caisse' | 'change' | 'dettes' | 'commandes' | 'capital' | 'communiques' | 'site' | 'salaires' | 'parametres';
+type Tab = 'communique' | 'rapport' | 'historique' | 'cloture' | 'carburant' | 'caisse' | 'change' | 'dettes' | 'commandes' | 'capital' | 'communiques' | 'exports' | 'site' | 'salaires' | 'parametres';
 const NAV_GROUPS = [
   {
     label: '📊 Tableau de bord',
@@ -59,6 +60,7 @@ const NAV_GROUPS = [
     label: '⚙️ Configuration',
     items: [
       { id: 'communiques', label: 'Communiqués', icon: <Megaphone className="h-4 w-4" /> },
+      { id: 'exports', label: 'Téléchargements', icon: <FolderDown className="h-4 w-4" /> },
       { id: 'site', label: 'Site vitrine (CMS)', icon: <LayoutTemplate className="h-4 w-4" /> },
       { id: 'parametres', label: 'Paramètres', icon: <SettingsIcon className="h-4 w-4" /> },
     ],
@@ -75,6 +77,7 @@ const COMMANDS: CommandEntry[] = [
   { id: 'capital', label: 'Voir le capital', group: '⚡ Action rapide', icon: <Landmark className="h-4 w-4" />, keywords: 'capital patrimoine evolution courbe' },
   { id: 'change', label: 'Échanger USD ⇄ FC', group: '⚡ Action rapide', icon: <Repeat className="h-4 w-4" />, keywords: 'change devise conversion dollar franc taux' },
   { id: 'rapport', label: 'Saisir un nouveau rapport', group: '⚡ Action rapide', icon: <FilePlus2 className="h-4 w-4" />, keywords: 'shift pompiste index billetage' },
+  { id: 'exports', label: 'Tout télécharger (PDF, Excel, ZIP)', group: '⚡ Action rapide', icon: <FolderDown className="h-4 w-4" />, keywords: 'exporter export telecharger sauvegarde document local zip excel pdf' },
   { id: 'cloture', label: 'Clôturer la journée', group: '⚡ Action rapide', icon: <CalendarCheck className="h-4 w-4" />, keywords: 'cloture consolidation ventes journalieres' },
 ];
 
@@ -203,6 +206,7 @@ export default function AdminDashboard() {
       {tab === 'commandes' && <Orders />}
       {tab === 'capital' && <CapitalEvolution />}
       {tab === 'communiques' && <Communiques />}
+      {tab === 'exports' && <ExportCenter />}
       {tab === 'site' && <SiteEditor />}
       {tab === 'salaires' && <SalaryManagement />}
       {tab === 'parametres' && <SettingsPanel />}

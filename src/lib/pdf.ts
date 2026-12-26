@@ -14,7 +14,7 @@
 // =====================================================================
 import type { Cistern, DailyClosing, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SupplierOrder } from '@/types';
 import { STATION, FUEL_LABEL, pumpById } from '@/constants';
-import { fc, usd, liters, fullDate, shortDate } from './format';
+import { fc, usd, liters, fullDate } from './format';
 import { debtPaid, debtRemaining, payrollOf } from './selectors';
 
 const GREEN: [number, number, number] = [16, 185, 129];
@@ -24,12 +24,53 @@ const HEADER_H = 26;
 
 interface DocMeta { title: string; subtitle?: string }
 
+export interface PdfFile { name: string; blob: Blob }
+/** `save: false` renvoie le fichier sans déclencher de téléchargement (archive ZIP). */
+export interface PdfOpts { save?: boolean }
+
+/** Les polices standard du PDF ne couvrent que WinAnsi : un seul caractère hors
+ *  de ce jeu (l'espace fine de toLocaleString('fr-FR'), « − », « ≈ », emoji)
+ *  corrompt toute la ligne (« 1/250/000 FC »). */
+export function pdfText(s: string): string {
+  return s
+    .replace(/[\u00a0\u2000-\u200a\u202f\u205f]/g, ' ')
+    .replace(/[\u2212\u2010\u2011]/g, '-')
+    .replace(/\u2248\s?/g, 'env. ')
+    .replace(/\u2605/g, '*')
+    .replace(/\t/g, ' ')
+    .replace(/[^\n\x20-\x7e\u00a1-\u00ff\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]/gu, '');
+}
+
 async function newDoc(orientation: 'p' | 'l' = 'p') {
   const { jsPDF } = await import('jspdf');
-  const autoTable = (await import('jspdf-autotable')).default;
+  const baseAutoTable = (await import('jspdf-autotable')).default;
+  /** En-têtes alignés comme leur colonne (montants à droite). */
+  const autoTable: typeof baseAutoTable = (target, o) => baseAutoTable(target, {
+    ...o,
+    didParseCell: (c) => {
+      const halign = o.columnStyles?.[c.column.index]?.halign;
+      if (c.section === 'head' && halign) c.cell.styles.halign = halign;
+      o.didParseCell?.(c);
+    },
+  });
   const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+  // Tout passe par ces méthodes (y compris autoTable) : nettoyer ici couvre
+  // chaque texte et garde les mesures de largeur cohérentes avec le rendu.
+  const d = doc as any;
+  const clean = (t: unknown): unknown => (Array.isArray(t) ? t.map(clean) : typeof t === 'string' ? pdfText(t) : t);
+  for (const m of ['text', 'splitTextToSize', 'getStringUnitWidth', 'getTextWidth']) {
+    const orig = d[m].bind(d);
+    d[m] = (t: unknown, ...rest: unknown[]) => orig(clean(t), ...rest);
+  }
   return { doc, autoTable };
 }
+
+function output(doc: any, name: string, opts?: PdfOpts): PdfFile {
+  if (opts?.save !== false) doc.save(name);
+  return { name, blob: doc.output('blob') };
+}
+
+const dayFR = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
 /** Options communes à TOUS les tableaux : marges réservant l'en-tête sur
  *  chaque page + interdiction de couper une ligne entre deux pages. */
@@ -110,7 +151,7 @@ function summaryBox(doc: any, y: number, items: { label: string; value: string; 
 // =====================================================================
 //  RAPPORT JOURNALIER D'UN POMPISTE (A4 portrait — 182 mm utiles)
 // =====================================================================
-export async function exportReportPDF(report: Report, pompisteName: string) {
+export async function exportReportPDF(report: Report, pompisteName: string, opts?: PdfOpts): Promise<PdfFile> {
   const meta: DocMeta = { title: 'RAPPORT JOURNALIER', subtitle: fullDate(report.report_date) };
   const { doc, autoTable } = await newDoc('p');
 
@@ -200,13 +241,13 @@ export async function exportReportPDF(report: Report, pompisteName: string) {
   }
 
   finalize(doc, meta);
-  doc.save(`rapport_${pompisteName.replace(/\s+/g, '_')}_${report.report_date}.pdf`);
+  return output(doc, `rapport_${pompisteName.replace(/\s+/g, '_')}_${report.report_date}.pdf`, opts);
 }
 
 // =====================================================================
 //  CLÔTURE JOURNALIÈRE (A4 PAYSAGE — 269 mm utiles : 8 colonnes à l'aise)
 // =====================================================================
-export async function exportClosingPDF(closing: DailyClosing, reports: Report[], nameOf: (id: string | null) => string) {
+export async function exportClosingPDF(closing: DailyClosing, reports: Report[], nameOf: (id: string | null) => string, opts?: PdfOpts): Promise<PdfFile> {
   const meta: DocMeta = { title: 'CLÔTURE JOURNALIÈRE', subtitle: fullDate(closing.closed_at) };
   const { doc, autoTable } = await newDoc('l');
   const totalDepenses = reports.reduce((s, r) => s + (r.total_depenses || 0), 0);
@@ -264,13 +305,13 @@ export async function exportClosingPDF(closing: DailyClosing, reports: Report[],
   });
 
   finalize(doc, meta);
-  doc.save(`cloture_${closing.closed_at.slice(0, 10)}.pdf`);
+  return output(doc, `cloture_${closing.closed_at.slice(0, 10)}.pdf`, opts);
 }
 
 // =====================================================================
 //  FICHE DE PAIE (A4 portrait)
 // =====================================================================
-export async function exportPayslipPDF(pompiste: PompisteProfile, period: string, taux: number) {
+export async function exportPayslipPDF(pompiste: PompisteProfile, period: string, taux: number, opts?: PdfOpts): Promise<PdfFile> {
   const meta: DocMeta = { title: 'FICHE DE PAIE', subtitle: `Période ${period}` };
   const { doc, autoTable } = await newDoc('p');
   const b = payrollOf(pompiste, taux);
@@ -303,13 +344,13 @@ export async function exportPayslipPDF(pompiste: PompisteProfile, period: string
   });
 
   finalize(doc, meta);
-  doc.save(`fiche_paie_${pompiste.display_name.replace(/\s+/g, '_')}_${period}.pdf`);
+  return output(doc, `fiche_paie_${pompiste.display_name.replace(/\s+/g, '_')}_${period}.pdf`, opts);
 }
 
 // =====================================================================
 //  REGISTRE DES DETTES (A4 portrait — 34+24+34+26+26+26+12 = 182)
 // =====================================================================
-export async function exportDebtsPDF(debts: Debt[], payments: DebtPayment[]) {
+export async function exportDebtsPDF(debts: Debt[], payments: DebtPayment[], opts?: PdfOpts): Promise<PdfFile> {
   const meta: DocMeta = { title: 'REGISTRE DES DETTES', subtitle: `${debts.length} dette(s)` };
   const { doc, autoTable } = await newDoc('p');
   const money = (a: number, c: string) => (c === 'USD' ? usd(a) : fc(a));
@@ -339,13 +380,13 @@ export async function exportDebtsPDF(debts: Debt[], payments: DebtPayment[]) {
   });
 
   finalize(doc, meta);
-  doc.save(`registre_dettes_${new Date().toISOString().slice(0, 10)}.pdf`);
+  return output(doc, `registre_dettes_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
 }
 
 // =====================================================================
 //  REGISTRE DES COMMANDES FOURNISSEURS (A4 portrait — 40+28+34+28+32+20 = 182)
 // =====================================================================
-export async function exportOrdersPDF(orders: SupplierOrder[], cisterns: Cistern[]) {
+export async function exportOrdersPDF(orders: SupplierOrder[], cisterns: Cistern[], opts?: PdfOpts): Promise<PdfFile> {
   const meta: DocMeta = { title: 'REGISTRE DES COMMANDES', subtitle: `${orders.length} commande(s)` };
   const { doc, autoTable } = await newDoc('p');
   const citName = (id: string) => cisterns.find((c) => c.id === id)?.name ?? id;
@@ -377,11 +418,11 @@ export async function exportOrdersPDF(orders: SupplierOrder[], cisterns: Cistern
   });
 
   finalize(doc, meta);
-  doc.save(`registre_commandes_${new Date().toISOString().slice(0, 10)}.pdf`);
+  return output(doc, `registre_commandes_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
 }
 
 // =====================================================================
-//  REGISTRE DES DÉPENSES (A4 portrait — 22+24+30+50+18+20+18 = 182)
+//  REGISTRE DES DÉPENSES (A4 portrait — 20+22+26+42+18+27+27 = 182)
 //  Exporte EXACTEMENT les lignes déjà filtrées à l'écran (rows) — jamais
 //  la totalité des dépenses en base.
 // =====================================================================
@@ -389,7 +430,8 @@ export async function exportExpensesPDF(
   rows: Expense[],
   categories: ExpenseCategory[],
   filters: { period: string; category: string; origin: string },
-) {
+  opts?: PdfOpts,
+): Promise<PdfFile> {
   const meta: DocMeta = { title: 'REGISTRE DES SORTIES DE CAISSE', subtitle: `${rows.length} dépense${rows.length > 1 ? 's' : ''}` };
   const { doc, autoTable } = await newDoc('p');
   const catName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? 'Sans catégorie';
@@ -415,7 +457,7 @@ export async function exportExpensesPDF(
     startY: boxBottom + 6,
     head: [['Date', 'Origine', 'Catégorie', 'Description / Motif', 'USD', 'FC', 'Total FC']],
     body: rows.map((e) => [
-      shortDate(e.date),
+      dayFR(e.date),
       e.report_id ? 'Rapport' : 'Hors-rapport',
       catName(e.category_id),
       e.description || '—',
@@ -426,8 +468,8 @@ export async function exportExpensesPDF(
     headStyles: { fillColor: GREEN, textColor: DARK },
     styles: { ...baseTable().styles, fontSize: 8 },
     columnStyles: {
-      0: { cellWidth: 22 }, 1: { cellWidth: 24 }, 2: { cellWidth: 30 }, 3: { cellWidth: 50 },
-      4: { cellWidth: 18, halign: 'right' }, 5: { cellWidth: 20, halign: 'right' }, 6: { cellWidth: 18, halign: 'right' },
+      0: { cellWidth: 20 }, 1: { cellWidth: 22 }, 2: { cellWidth: 26 }, 3: { cellWidth: 42 },
+      4: { cellWidth: 18, halign: 'right' }, 5: { cellWidth: 27, halign: 'right' }, 6: { cellWidth: 27, halign: 'right' },
     },
     didParseCell: (d: any) => {
       if (d.section === 'body' && d.column.index === 6) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = [225, 29, 72]; }
@@ -435,5 +477,29 @@ export async function exportExpensesPDF(
   });
 
   finalize(doc, meta);
-  doc.save(`registre_depenses_${new Date().toISOString().slice(0, 10)}.pdf`);
+  return output(doc, `registre_depenses_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
+}
+
+// =====================================================================
+//  REGISTRE GÉNÉRIQUE (centre de téléchargement) — A4 paysage, 269 mm
+//  répartis au prorata des poids de colonnes.
+// =====================================================================
+export async function exportTablePDF(
+  t: { title: string; subtitle: string; fileName: string; columns: { header: string; weight: number; right?: boolean }[]; rows: string[][] },
+  opts?: PdfOpts,
+): Promise<PdfFile> {
+  const meta: DocMeta = { title: t.title.toUpperCase(), subtitle: t.subtitle };
+  const { doc, autoTable } = await newDoc('l');
+  const total = t.columns.reduce((s, c) => s + c.weight, 0);
+  autoTable(doc, {
+    ...baseTable(),
+    startY: HEADER_H + 8,
+    head: [t.columns.map((c) => ({ content: c.header, styles: { halign: c.right ? 'right' as const : 'left' as const } }))],
+    body: t.rows.length ? t.rows : [[{ content: 'Aucune donnée sur cette période.', colSpan: t.columns.length }]],
+    headStyles: { fillColor: GREEN, textColor: DARK },
+    styles: { ...baseTable().styles, fontSize: t.columns.length > 11 ? 7 : 8 },
+    columnStyles: Object.fromEntries(t.columns.map((c, i) => [i, { cellWidth: (269 * c.weight) / total, halign: c.right ? 'right' as const : 'left' as const }])),
+  });
+  finalize(doc, meta);
+  return output(doc, t.fileName, opts);
 }

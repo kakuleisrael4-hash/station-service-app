@@ -3,7 +3,7 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   PieChart, Pie, Cell,
 } from 'recharts';
-import { TrendingUp, PieChart as PieIcon, Wallet, Droplets, Megaphone, Landmark, Receipt, History, Fuel } from 'lucide-react';
+import { TrendingUp, PieChart as PieIcon, Wallet, Droplets, Megaphone, Landmark, Receipt, History, Fuel, FolderDown } from 'lucide-react';
 import DashboardShell from '@/components/DashboardShell';
 import ChampionsPodium from '@/components/ChampionsPodium';
 import AnnouncementsFeed from '@/components/AnnouncementsFeed';
@@ -15,12 +15,13 @@ import CommandPalette from '@/components/CommandPalette';
 import { Card, SectionTitle, StatCard, Gauge, EmptyState, AnimatedNumber } from '@/components/ui';
 import FuelStockManagement from '../shared/FuelStockManagement';
 import CapitalEvolution from '../shared/CapitalEvolution';
+import ExportCenter from '../shared/ExportCenter';
 import { useData } from '@/context/DataContext';
 import { globalDaily, volumeShare, stationRH } from '@/lib/selectors';
 import { fc, liters, shortDate, fullDate, currentPeriod } from '@/lib/format';
 
 const PIE_COLORS = ['#f97316', '#f59e0b', '#38bdf8', '#a78bfa', '#fb7185', '#fb923c'];
-type Tab = 'global' | 'rapports' | 'carburant' | 'capital' | 'depenses';
+type Tab = 'global' | 'rapports' | 'carburant' | 'capital' | 'depenses' | 'exports';
 const NAV_GROUPS = [
   {
     label: '📊 Tableau de bord',
@@ -39,6 +40,10 @@ const NAV_GROUPS = [
       { id: 'capital', label: 'Capital', icon: <Landmark className="h-4 w-4" /> },
       { id: 'depenses', label: 'Audit dépenses', icon: <Receipt className="h-4 w-4" /> },
     ],
+  },
+  {
+    label: '📁 Documents',
+    items: [{ id: 'exports', label: 'Téléchargements', icon: <FolderDown className="h-4 w-4" /> }],
   },
 ];
 
@@ -70,6 +75,7 @@ export default function ViewerDashboard() {
       {tab === 'rapports' && <ReportsHistory reports={reports} pompistes={pompistes} />}
       {tab === 'carburant' && <FuelStockManagement />}
       {tab === 'capital' && <CapitalEvolution />}
+      {tab === 'exports' && <ExportCenter />}
       {tab === 'depenses' && (
         <ExpensesTable
           expenses={expenses}

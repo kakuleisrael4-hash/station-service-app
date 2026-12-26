@@ -131,7 +131,8 @@ export interface StationDB {
   signInDemo?(role: Role): Promise<AppUser>;
   signOut(): Promise<void>;
 
-  loadAll(): Promise<StationData>;
+  /** `strict` : lève une erreur si une table n'a pas pu être lue entièrement (exports). */
+  loadAll(opts?: { strict?: boolean }): Promise<StationData>;
 
   // Mutations (admin)
   createReport(draft: ReportDraft, author: AppUser): Promise<Report>;
