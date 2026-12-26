@@ -389,8 +389,10 @@ export function profitVsExpenses(reports: Report[], expenses: Expense[], period 
   reports
     .filter((r) => r.status === 'valide' && r.closed && r.report_date.startsWith(period))
     .forEach((r) => { get(r.report_date).benefices += r.benefice || 0; });
+  // Même règle que les bénéfices : un rapport non clôturé ne compte pas encore.
+  const pending = new Set(reports.filter((r) => !r.closed).map((r) => r.id));
   expenses
-    .filter((e) => e.date.startsWith(period))
+    .filter((e) => e.date.startsWith(period) && !(e.report_id && pending.has(e.report_id)))
     .forEach((ex) => { get(ex.date).depenses += ex.amount_fc || 0; });
   const series = [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
   const totalBenefices = series.reduce((s, p) => s + p.benefices, 0);

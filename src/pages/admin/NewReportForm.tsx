@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Fuel, Droplets, Plus, Trash2, Banknote, DollarSign, AlertTriangle, CheckCircle2,
@@ -35,21 +35,28 @@ interface FormState {
 }
 
 const blankPumps = () => Object.fromEntries(PUMPS.map((p) => [p.id, { open: '', close: '', rc: '' }]));
-const blank: FormState = {
+const blank = (): FormState => ({
   pompiste_id: '', report_date: todayISO(), pumps: blankPumps(),
-  manquant: '', taux_journalier: '2850', total_usd: '', billetage: {}, expenses: [], debts: [], admin_comment: '',
-};
+  manquant: '', taux_journalier: '', total_usd: '', billetage: {}, expenses: [], debts: [], admin_comment: '',
+});
 
+/** Un formulaire NEUF par rapport : date, taux et index d'ouverture à jour. */
 export default function NewReportForm() {
+  const [n, setN] = useState(0);
+  return <ReportForm key={n} onSaved={() => setN((x) => x + 1)} />;
+}
+
+function ReportForm({ onSaved }: { onSaved: () => void }) {
   const { user } = useAuth();
   const { pompistes, expenseCategories, pumps, cisterns, settings, reports, createReport } = useData();
-  const [f, setF] = useState<FormState>(() => ({ ...blank, taux_journalier: String(settings.taux_journalier) }));
+  const [f, setF] = useState<FormState>(() => ({ ...blank(), taux_journalier: String(settings.taux_journalier) }));
 
   // Suggestion : index d'ouverture = dernière fermeture de chaque pompe (modifiable).
   const openings = useMemo(() => lastClosingIndexByPump(reports), [reports]);
   const [stars, setStars] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const saving = useRef(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -102,7 +109,8 @@ export default function NewReportForm() {
     taux_journalier: toNum(f.taux_journalier),
     total_usd: toNum(f.total_usd),
     billetage: Object.fromEntries(Object.entries(f.billetage).map(([k, v]) => [k, toNum(v)])),
-    expenses: f.expenses,
+    // Une ligne sans montant (ex. « Transport » non saisi) n'est pas une dépense.
+    expenses: f.expenses.filter((e) => e.amount > 0 || (e.amount_usd ?? 0) > 0),
     debts: f.debts,
     final_stars: stars,
     admin_comment: f.admin_comment,
@@ -152,15 +160,17 @@ export default function NewReportForm() {
   const removeDebt = (id: string) => set('debts', f.debts.filter((d) => d.id !== id));
 
   async function doSave(d: ReportDraft, decision: EcartDecision) {
-    if (!user) return;
+    if (!user || saving.current) return;
+    saving.current = true; // bloque le double clic (donc le rapport en double)
     setBusy(true);
     try {
       // montant_ecart = écart constaté X − Y au moment de la décision (c.ecart,
       // avant tout report sur le manquant). decision = traitement choisi.
       await createReport({ ...d, final_stars: stars, montant_ecart: c.ecart, decision_imputation: decision }, user);
       setDone(true);
-      setTimeout(() => { setF(blank); setStars(null); setDone(false); }, 1800);
+      setTimeout(onSaved, 1800);
     } catch {
+      saving.current = false;
       // Erreur déjà affichée ; la saisie reste en place pour réessayer.
     } finally { setBusy(false); }
   }
@@ -393,7 +403,7 @@ export default function NewReportForm() {
             </div>
           )}
 
-          <motion.button whileTap={{ scale: canSave ? 0.97 : 1 }} onClick={submit} disabled={!canSave || busy}
+          <motion.button whileTap={{ scale: canSave ? 0.97 : 1 }} onClick={submit} disabled={!canSave || busy || done}
             className={`btn w-full !py-3 text-base font-bold ${canSave ? 'bg-energy-500 text-night-950 hover:bg-energy-400 shadow-glow' : 'cursor-not-allowed bg-white/5 text-slate-500'}`}>
             {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : done ? <CheckCircle2 className="h-5 w-5" /> : <Save className="h-5 w-5" />}
             {done ? 'Rapport enregistré !' : 'ENREGISTRER LE RAPPORT'}

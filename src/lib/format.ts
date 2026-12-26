@@ -38,18 +38,23 @@ export function fullDate(iso: string): string {
   }
 }
 
+/** Date LOCALE au format yyyy-mm-dd (toISOString donnerait la veille après minuit). */
+export function localISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localISO(new Date());
 }
 
 export function yesterdayISO(): string {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return localISO(d);
 }
 
 export function currentPeriod(): string {
-  return new Date().toISOString().slice(0, 7); // YYYY-MM
+  return todayISO().slice(0, 7); // YYYY-MM
 }
 
 /** Libellé lisible d'une période "YYYY-MM" -> "Juillet 2026". */
@@ -64,6 +69,7 @@ export function monthLabel(period: string): string {
 export function recentPeriods(count = 12): string[] {
   const out: string[] = [];
   const d = new Date();
+  d.setDate(1); // le 31, reculer d'un mois sauterait les mois de 30 jours
   for (let i = 0; i < count; i++) {
     out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     d.setMonth(d.getMonth() - 1);

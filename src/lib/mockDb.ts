@@ -100,8 +100,10 @@ function emit() { localStorage.setItem(STORE_KEY, JSON.stringify(store)); listen
  */
 function rollbackReportImpacts(r: Report) {
   const now = new Date().toISOString();
+  // Volume réellement sorti à la clôture (cf. rollback_report_impacts en SQL).
   const byCistern = new Map<string, number>();
-  r.pump_readings.forEach((pr) => byCistern.set(pr.cistern_id, (byCistern.get(pr.cistern_id) ?? 0) + pr.litrage));
+  store.fuelMovements.filter((m) => m.ref_id === r.id && m.source === 'rapport')
+    .forEach((m) => byCistern.set(m.cistern_id, (byCistern.get(m.cistern_id) ?? 0) + m.volume_l));
   byCistern.forEach((vol, cid) => {
     const cit = store.cisterns.find((c) => c.id === cid);
     if (cit && vol > 0) { cit.current_l = Math.min(cit.capacity_l, cit.current_l + vol); cit.updated_at = now; }
@@ -213,9 +215,10 @@ export const mockDb: StationDB = {
       sortieByCistern.forEach((vol, cistern_id) => {
         const cit = store.cisterns.find((x) => x.id === cistern_id);
         if (cit && vol > 0) {
-          cit.current_l = Math.max(cit.current_l - vol, 0);
+          const out = Math.min(vol, Math.max(cit.current_l, 0));
+          cit.current_l -= out;
           cit.updated_at = now;
-          store.fuelMovements = [{ id: uid(), cistern_id, kind: 'sortie', volume_l: Math.round(vol), source: 'rapport', ref_id: report.id, label: `Clôture — rapport ${report.report_date}`, created_at: now }, ...store.fuelMovements];
+          store.fuelMovements = [{ id: uid(), cistern_id, kind: 'sortie', volume_l: out, source: 'rapport', ref_id: report.id, label: `Clôture — rapport ${report.report_date}${out < vol ? ` — stock insuffisant (vendu : ${vol} L)` : ''}`, created_at: now }, ...store.fuelMovements];
         }
       });
       // Impact RH (manquant)
@@ -433,10 +436,12 @@ export const mockDb: StationDB = {
     const full = deliveredVolume >= o.volume_l;
     const remainingVolume = o.volume_l - deliveredVolume;
     const remainingPrice = o.purchase_price - deliveredPrice;
+    const residualDeposit = Math.max(o.deposit - deliveredPrice, 0); // l'acompte non consommé suit le reliquat
 
     // Réduit la commande au volume réellement livré + pro-rate son prix.
     o.volume_l = deliveredVolume;
     o.purchase_price = deliveredPrice;
+    if (!full && keepResidual) o.deposit -= residualDeposit;
     o.delivered_volume_l = deliveredVolume;
     o.status = full ? 'livre' : keepResidual ? 'partielle' : 'livre';
     o.delivered_at = new Date().toISOString();
@@ -449,7 +454,7 @@ export const mockDb: StationDB = {
 
     // Reliquat conservé : nouvelle commande 'en_cours' pour le volume restant.
     if (!full && keepResidual) {
-      store.supplierOrders = [{ id: uid(), supplier_name: o.supplier_name, fuel: o.fuel, cistern_id: o.cistern_id, volume_l: remainingVolume, purchase_price: remainingPrice, deposit: 0, status: 'en_cours', order_date: new Date().toISOString().slice(0, 10), delivered_at: null, delivered_volume_l: 0, parent_order_id: o.id }, ...store.supplierOrders];
+      store.supplierOrders = [{ id: uid(), supplier_name: o.supplier_name, fuel: o.fuel, cistern_id: o.cistern_id, volume_l: remainingVolume, purchase_price: remainingPrice, deposit: residualDeposit, status: 'en_cours', order_date: todayISO(), delivered_at: null, delivered_volume_l: 0, parent_order_id: o.id }, ...store.supplierOrders];
     }
 
     snapshotCapital();

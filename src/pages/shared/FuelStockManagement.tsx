@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Droplets, ArrowDownToLine, ArrowUpFromLine, AlertTriangle, ClipboardCheck, Scale, Loader2, Zap } from 'lucide-react';
 import { Card, SectionTitle, Gauge, StatCard, EmptyState, Modal } from '@/components/ui';
 import { useData } from '@/context/DataContext';
+import { toast } from '@/components/Toaster';
 import { stockValue } from '@/lib/selectors';
 import { CRITICAL_STOCK_PCT, FUEL_LABEL } from '@/constants';
 import { fc, liters, fullDate } from '@/lib/format';
@@ -22,7 +23,9 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
 
   async function saveReading(cisternId: string) {
     const val = toNum(phys[cisternId] ?? '');
-    if (!Number.isFinite(val)) return;
+    if (!Number.isFinite(val) || val < 0) return toast('error', 'Indiquez le volume relevé (litres).');
+    const cit = cisterns.find((c) => c.id === cisternId);
+    if (cit && val > cit.capacity_l) return toast('error', `Le relevé dépasse la capacité de ${cit.name} (${liters(cit.capacity_l)}).`);
     setBusy(cisternId);
     try {
       await addStockLog(cisternId, val, note, adjust);
@@ -49,7 +52,7 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
 
   async function submitExpress() {
     const vol = toNum(expressVol);
-    if (!expressCistern || !Number.isFinite(vol) || vol <= 0) return;
+    if (!expressCistern || !Number.isFinite(vol) || vol <= 0) return setExpressErr('Indiquez le volume livré (litres).');
     setExpressBusy(true); setExpressErr(null);
     try {
       await quickDelivery(expressCistern, vol, expressMotif.trim());

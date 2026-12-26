@@ -9,7 +9,7 @@ import { fc, liters, shortDate, fullDate } from '@/lib/format';
 import type { DailyClosing as DailyClosingType } from '@/types';
 
 export default function DailyClosing() {
-  const { reports, pompistes, dailyClosings, closeDay, deleteClosing } = useData();
+  const { reports, pompistes, cisterns, dailyClosings, closeDay, deleteClosing } = useData();
   const open = reports
     .filter((r) => r.status === 'valide' && !r.closed)
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -42,6 +42,10 @@ export default function DailyClosing() {
     }),
     { sup: 0, supM: 0, gas: 0, gasM: 0, enc: 0, ben: 0 },
   );
+  const short = cisterns.map((c) => ({
+    name: c.name, stock: c.current_l,
+    sold: selected.reduce((s, r) => s + r.pump_readings.filter((p) => p.cistern_id === c.id).reduce((a, p) => a + p.litrage, 0), 0),
+  })).filter((x) => x.sold > x.stock);
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allSelected = open.length > 0 && selected.length === open.length;
   const toggleAll = () => setSel(allSelected ? new Set() : new Set(open.map((r) => r.id)));
@@ -113,6 +117,12 @@ export default function DailyClosing() {
               </div>
             </div>
 
+            {short.length > 0 && (
+              <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-300 ring-1 ring-rose-400/30">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>Stock insuffisant : {short.map((s) => `${s.name} (vendu ${liters(s.sold)}, en citerne ${liters(s.stock)})`).join(' ; ')}. Une livraison n'a peut-être pas été enregistrée. Si vous clôturez, la citerne sera mise à 0.</span>
+              </p>
+            )}
             <button onClick={close} disabled={!selected.length || busy} className="btn-primary mt-4 !py-3 text-base font-bold">
               {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <CalendarCheck className="h-5 w-5" />}
               Enregistrer le total des ventes journalières{selected.length ? ` (${selected.length})` : ''}

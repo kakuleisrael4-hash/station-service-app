@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Search, Receipt, Trash2, ChevronDown, LayoutList, Rows3, FileDown, SlidersHorizontal, X } from 'lucide-react';
 import { Card, SectionTitle, EmptyState, Modal } from '@/components/ui';
-import { fc, usd, shortDate, todayISO, currentPeriod } from '@/lib/format';
+import { fc, usd, shortDate, todayISO, currentPeriod, localISO } from '@/lib/format';
 import { exportExpensesPDF } from '@/lib/pdf';
 import type { Currency, Expense, ExpenseCategory } from '@/types';
 
@@ -19,7 +19,7 @@ function startOfWeekISO(): string {
   const d = new Date();
   const day = (d.getDay() + 6) % 7; // Lundi = 0
   d.setDate(d.getDate() - day);
-  return d.toISOString().slice(0, 10);
+  return localISO(d);
 }
 
 interface Props {

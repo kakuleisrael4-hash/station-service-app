@@ -3,6 +3,7 @@ import { HandCoins, Plus, Loader2, Wallet, FileDown } from 'lucide-react';
 import { exportDebtsPDF } from '@/lib/pdf';
 import { Card, SectionTitle, StatCard, EmptyState, Modal } from '@/components/ui';
 import { useData } from '@/context/DataContext';
+import { toast } from '@/components/Toaster';
 import { debtPaid, debtRemaining, recoverableDebtsFC } from '@/lib/selectors';
 import { FUEL_LABEL } from '@/constants';
 import { fc, usd, liters, fullDate, todayISO } from '@/lib/format';
@@ -22,7 +23,8 @@ export default function Debts() {
 
   async function submit() {
     const liters = parseFloat(form.liters), total = parseFloat(form.total_amount);
-    if (!form.client_name || !Number.isFinite(total) || total <= 0) return;
+    if (!form.client_name.trim()) return toast('error', 'Indiquez le nom du client.');
+    if (!Number.isFinite(total) || total <= 0) return toast('error', 'Indiquez le montant total de la dette.');
     setBusy(true);
     try {
       await addDebt({ client_name: form.client_name, phone: form.phone, fuel: form.fuel, liters: liters || 0, total_amount: total, currency: form.currency, date: form.date });
@@ -31,9 +33,15 @@ export default function Debts() {
   }
   async function submitPayment() {
     const amount = parseFloat(pay.amount);
-    if (!payFor || !Number.isFinite(amount) || amount <= 0) return;
-    await addDebtPayment(payFor.id, amount, pay.date);
-    setPayFor(null); setPay({ amount: '', date: todayISO() });
+    if (!payFor || busy) return;
+    if (!Number.isFinite(amount) || amount <= 0) return toast('error', 'Indiquez le montant remboursé.');
+    const rest = debtRemaining(payFor, debtPayments);
+    if (amount > rest + 0.01) return toast('error', `Le remboursement dépasse le reste dû (${money(rest, payFor.currency)}).`);
+    setBusy(true);
+    try {
+      await addDebtPayment(payFor.id, amount, pay.date);
+      setPayFor(null); setPay({ amount: '', date: todayISO() });
+    } finally { setBusy(false); }
   }
 
   return (

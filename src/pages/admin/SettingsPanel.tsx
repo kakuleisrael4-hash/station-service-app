@@ -3,6 +3,7 @@ import { Settings as SettingsIcon, Fuel, GitBranch, Users, Tag, Save, Plus, Load
 import { Card, SectionTitle, Modal } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
+import { toast } from '@/components/Toaster';
 import { liters } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import type { Cistern, PompisteProfile, Role } from '@/types';
@@ -81,6 +82,8 @@ export default function SettingsPanel() {
   const margeSuper = num(prices.essence) - num(prices.essenceBuy);
   const margeGasoil = num(prices.gasoil) - num(prices.gasoilBuy);
   async function savePrices() {
+    // Un champ vide enregistrerait 0 et fausserait toutes les ventes.
+    if (Object.values(prices).some((v) => num(v) <= 0)) return toast('error', 'Tous les prix et le taux doivent être supérieurs à 0.');
     setSavingPrices(true);
     try {
       await updateSettings({
@@ -293,7 +296,7 @@ function CisternRow({ cistern, onSave }: { cistern: Cistern; onSave: (id: string
         <span className="text-xs text-slate-500">L</span>
       </div>
       <span className="text-xs text-slate-500">{changed ? 'modifié' : ''}</span>
-      <button onClick={() => { const v = parseFloat(cap); if (Number.isFinite(v) && v >= cistern.current_l) onSave(cistern.id, v); }} disabled={!changed} className="btn-ghost !py-1.5 !px-3"><Save className="h-4 w-4" /></button>
+      <button onClick={() => { const v = parseFloat(cap); if (Number.isFinite(v) && v > 0 && v >= cistern.current_l) onSave(cistern.id, v); else toast('error', `La capacité ne peut pas être inférieure au niveau actuel (${liters(cistern.current_l)}).`); }} disabled={!changed} className="btn-ghost !py-1.5 !px-3"><Save className="h-4 w-4" /></button>
     </div>
   );
 }

@@ -136,7 +136,8 @@ export function validateDraft(d: ReportDraft, c: ComputedReport): string[] {
   if (d.debts.some((deb) => num(deb.total_amount) > 0 && !deb.client_name.trim()))
     errors.push('Chaque créance (dette) doit avoir un nom de client.');
   const hasUsdExpense = d.expenses.some((e) => num(e.amount_usd) > 0);
-  if ((num(d.total_usd) > 0 || hasUsdExpense) && num(d.taux_journalier) <= 0)
+  const hasUsdDebt = d.debts.some((x) => x.currency === 'USD' && num(x.total_amount) > 0);
+  if ((num(d.total_usd) > 0 || hasUsdExpense || hasUsdDebt) && num(d.taux_journalier) <= 0)
     errors.push('Renseignez le taux journalier pour convertir les USD.');
   // NB : un écart X ≠ Y ne bloque PLUS la validation. Il est confirmé par
   // l'admin (pop-up) puis imputé comme manquant officiel (voir NewReportForm).

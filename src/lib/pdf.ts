@@ -14,7 +14,7 @@
 // =====================================================================
 import type { Cistern, DailyClosing, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SupplierOrder } from '@/types';
 import { STATION, FUEL_LABEL, pumpById } from '@/constants';
-import { fc, usd, liters, fullDate } from './format';
+import { fc, usd, liters, fullDate, todayISO } from './format';
 import { debtPaid, debtRemaining, payrollOf } from './selectors';
 
 const GREEN: [number, number, number] = [16, 185, 129];
@@ -380,7 +380,7 @@ export async function exportDebtsPDF(debts: Debt[], payments: DebtPayment[], opt
   });
 
   finalize(doc, meta);
-  return output(doc, `registre_dettes_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
+  return output(doc, `registre_dettes_${todayISO()}.pdf`, opts);
 }
 
 // =====================================================================
@@ -418,7 +418,7 @@ export async function exportOrdersPDF(orders: SupplierOrder[], cisterns: Cistern
   });
 
   finalize(doc, meta);
-  return output(doc, `registre_commandes_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
+  return output(doc, `registre_commandes_${todayISO()}.pdf`, opts);
 }
 
 // =====================================================================
@@ -477,7 +477,7 @@ export async function exportExpensesPDF(
   });
 
   finalize(doc, meta);
-  return output(doc, `registre_depenses_${new Date().toISOString().slice(0, 10)}.pdf`, opts);
+  return output(doc, `registre_depenses_${todayISO()}.pdf`, opts);
 }
 
 // =====================================================================

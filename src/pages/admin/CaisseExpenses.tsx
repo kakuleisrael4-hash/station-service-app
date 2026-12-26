@@ -4,6 +4,7 @@ import { Wallet, Plus, Tag, PieChart as PieIcon, Receipt, Loader2, DollarSign, B
 import { Card, SectionTitle, StatCard, EmptyState } from '@/components/ui';
 import ExpensesTable from '@/components/ExpensesTable';
 import { useData } from '@/context/DataContext';
+import { toast } from '@/components/Toaster';
 import { computeCaisse, expensesByCategory } from '@/lib/selectors';
 import { fc, usd, shortDate, todayISO, currentPeriod } from '@/lib/format';
 import type { Currency } from '@/types';
@@ -40,7 +41,8 @@ export default function CaisseExpenses() {
   const [apportBusy, setApportBusy] = useState(false);
   async function submitApport() {
     const amount = parseFloat(apport.amount);
-    if (!Number.isFinite(amount) || amount <= 0 || !apport.motif.trim()) return;
+    if (!Number.isFinite(amount) || amount <= 0) return toast('error', "Indiquez le montant de l'apport.");
+    if (!apport.motif.trim()) return toast('error', "Indiquez le motif de l'apport.");
     setApportBusy(true);
     try {
       await addCashEntry({ currency: apport.currency, amount, motif: apport.motif.trim(), date: apport.date });
@@ -51,7 +53,9 @@ export default function CaisseExpenses() {
   async function submitExpense() {
     const fcPart = parseFloat(exp.amount_fc) || 0;
     const usdPart = parseFloat(exp.amount_usd) || 0;
-    if (!exp.category_id || !exp.description || (fcPart <= 0 && usdPart <= 0)) return;
+    if (!exp.category_id) return toast('error', 'Choisissez une catégorie de dépense.');
+    if (!exp.description.trim()) return toast('error', 'Décrivez la dépense.');
+    if (fcPart < 0 || usdPart < 0 || (fcPart === 0 && usdPart === 0)) return toast('error', 'Indiquez un montant en FC et/ou en USD.');
     setBusy(true);
     try {
       await addExpense({ category_id: exp.category_id, description: exp.description, amount: fcPart, amount_usd: usdPart, date: exp.date });
@@ -59,7 +63,7 @@ export default function CaisseExpenses() {
     } finally { setBusy(false); }
   }
   async function submitCategory() {
-    if (!cat.name.trim()) return;
+    if (!cat.name.trim()) return toast('error', 'Indiquez le nom de la catégorie.');
     await addExpenseCategory(cat.name.trim(), cat.color);
     setCat({ name: '', color: '#f97316' });
   }

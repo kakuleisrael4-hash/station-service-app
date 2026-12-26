@@ -29,6 +29,8 @@ export default function SalaryManagement() {
   const payFcAmount = payInfo ? Math.max(0, payInfo.net_fc) : 0;
   const payUsdAmount = payInfo ? Math.max(0, payInfo.net_usd) : 0;
 
+  const alreadyPaid = paying ? salaryPayments.filter((s) => s.pompiste_id === paying.id && s.mois_concerne === payPeriod) : [];
+
   const rows = payroll(pompistes, taux);
   const rh = stationRH(pompistes, taux);
 
@@ -53,6 +55,7 @@ export default function SalaryManagement() {
   }
   async function confirmPay() {
     if (!paying || !user) return;
+    if (alreadyPaid.length && !window.confirm(`Le salaire de ${monthLabel(payPeriod)} a déjà été payé à ${paying.display_name}. Enregistrer un DEUXIÈME paiement ?`)) return;
     setPayBusy(true);
     try {
       await paySalary({
@@ -223,6 +226,11 @@ export default function SalaryManagement() {
                 </span>
               </div>
             </div>
+            {alreadyPaid.length > 0 && (
+              <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-300 ring-1 ring-rose-400/30">
+                Déjà payé pour {monthLabel(payPeriod)} le {fullDate(alreadyPaid[0].date_paiement)} : vérifiez avant de continuer.
+              </p>
+            )}
             <p className="text-xs text-slate-500">À la validation : le cumul des manquants est remis à 0, le montant est décaissé de la caisse, et le pompiste est notifié.</p>
 
             <button onClick={confirmPay} disabled={payBusy} className="btn w-full !py-3 bg-energy-500 text-base font-bold text-night-950 hover:bg-energy-400 shadow-glow">

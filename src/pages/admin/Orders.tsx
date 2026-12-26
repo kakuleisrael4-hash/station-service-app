@@ -3,6 +3,7 @@ import { Truck, Plus, CheckCircle2, Clock, Loader2, FileDown, Trash2 } from 'luc
 import { exportOrdersPDF } from '@/lib/pdf';
 import { Card, SectionTitle, StatCard, EmptyState, Modal } from '@/components/ui';
 import { useData } from '@/context/DataContext';
+import { toast } from '@/components/Toaster';
 import { FUEL_LABEL } from '@/constants';
 import { fc, liters, fullDate, todayISO } from '@/lib/format';
 import type { FuelType } from '@/types';
@@ -57,7 +58,10 @@ export default function Orders() {
 
   async function submit() {
     const volume_l = parseFloat(form.volume_l), purchase_price = parseFloat(form.purchase_price), deposit = parseFloat(form.deposit) || 0;
-    if (!form.supplier_name || !form.cistern_id || !Number.isFinite(volume_l) || volume_l <= 0) return;
+    if (!form.supplier_name.trim()) return toast('error', 'Indiquez le nom du fournisseur.');
+    if (!form.cistern_id) return toast('error', 'Choisissez la citerne de déchargement.');
+    if (!Number.isFinite(volume_l) || volume_l <= 0) return toast('error', 'Indiquez le volume commandé (litres).');
+    if (purchase_price < 0 || deposit < 0) return toast('error', 'Un montant ne peut pas être négatif.');
     setBusy(true);
     try {
       await createOrder({ supplier_name: form.supplier_name, fuel: form.fuel as FuelType, cistern_id: form.cistern_id, volume_l, purchase_price: purchase_price || 0, deposit, order_date: form.order_date });

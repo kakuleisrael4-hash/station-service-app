@@ -60,7 +60,7 @@ export default function ViewerDashboard() {
   const monthReports = reports.filter((r) => r.report_date.startsWith(period) && r.status === 'valide');
   const volSuper = monthReports.reduce((s, r) => s + r.essence_litrage, 0);
   const volGasoil = monthReports.reduce((s, r) => s + r.gasoil_litrage, 0);
-  const caMonth = monthReports.reduce((s, r) => s + r.total_a_remettre, 0);
+  const caMonth = monthReports.filter((r) => r.closed).reduce((s, r) => s + r.total_encaisse, 0);
 
   return (
     <DashboardShell accent="Vision globale">
@@ -131,7 +131,7 @@ export default function ViewerDashboard() {
           <div className="stagger grid gap-4 sm:grid-cols-4">
             <StatCard label="Volume Super (mois)" value={liters(volSuper)} icon={<Droplets className="h-4 w-4 text-energy-400" />} accent="text-energy-300" />
             <StatCard label="Volume Gasoil (mois)" value={liters(volGasoil)} icon={<Fuel className="h-4 w-4 text-fuel-400" />} accent="text-fuel-300" />
-            <StatCard label="Caisse cumulée" value={<AnimatedNumber value={caMonth} format={fc} />} accent="text-energy-400" />
+            <StatCard label="Encaissé et clôturé (mois)" value={<AnimatedNumber value={caMonth} format={fc} />} accent="text-energy-400" />
             <StatCard label="Manquants (mois)" value={fc(rh.totalManquants)} accent="text-rose-400" />
           </div>
 
