@@ -167,7 +167,10 @@ export default function PompisteDashboard() {
                   <span className="block text-[11px] text-slate-500">≈ {fc(pay!.net_total_fc)}</span>
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Le manquant est d'abord déduit de la part FC ; au-delà, le reste est converti et déduit de la part USD (taux {taux}).</p>
+              {pay!.reste_fc > 0 && (
+                <p className="rounded-xl bg-amber-500/10 px-4 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">Reporté au mois suivant : <span className="font-bold tabular-nums">{fc(pay!.reste_fc)}</span></p>
+              )}
+              <p className="text-xs text-slate-500">Le manquant est d'abord déduit de la part FC ; au-delà, le reste est converti et déduit de la part USD (taux {taux}). Ce qui dépasse le salaire est reporté au mois suivant.</p>
             </div>
           </Card>
 
@@ -197,7 +200,7 @@ export default function PompisteDashboard() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                    <th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Reçu (FC)</th><th className="pb-2 text-right">Reçu (USD)</th>
+                    <th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Reçu (FC)</th><th className="pb-2 text-right">Reçu (USD)</th><th className="pb-2 text-right">Reporté</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -208,6 +211,7 @@ export default function PompisteDashboard() {
                       <td className="py-2 text-right tabular-nums">{p.temps_travail} {p.temps_unite}</td>
                       <td className="py-2 text-right tabular-nums text-energy-400">{fc(p.montant_paye_fc)}</td>
                       <td className="py-2 text-right tabular-nums text-fuel-300">{p.montant_paye_usd > 0 ? usd(p.montant_paye_usd) : '—'}</td>
+                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc > 0 ? fc(p.manquant_reporte_fc) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -143,7 +143,7 @@ export interface StationDB {
   /** Suppression d'une clôture : ré-ouvre ses rapports et annule ses impacts (stock, manquant RH, capital). */
   deleteClosing(closingId: string): Promise<void>;
   updateSalary(pompisteId: string, salary: SalaryParts, changedBy: AppUser): Promise<void>;
-  /** Paiement officiel d'un salaire : historise, remet le cumul manquants à 0, décaisse la caisse. */
+  /** Paiement officiel d'un salaire : historise, solde le manquant retenu (l'excédent est reporté), décaisse la caisse. */
   paySalary(input: SalaryPaymentInput, paidBy: AppUser): Promise<void>;
   addExpenseCategory(name: string, color: string): Promise<void>;
   /** Supprime une catégorie de dépense ; les dépenses liées sont dé-catégorisées (category_id = null). */

@@ -65,6 +65,7 @@ export interface SalaryPayment {
   temps_unite: TempsUnite;
   montant_paye_fc: number;
   montant_paye_usd: number;
+  manquant_reporte_fc: number; // part du manquant dépassant le salaire, reportée au mois suivant
   valide_par?: string | null; // admin ayant validé
   created_at: string;
 }

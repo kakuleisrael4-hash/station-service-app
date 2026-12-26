@@ -127,9 +127,9 @@ const DEFS: Def<any>[] = [
   }),
   def({
     id: 'paies', label: 'Salaires versés', group: 'Personnel',
-    cols: [['Payé le', 'date', 12], ['Pompiste', 'text', 24], ['Mois concerné', 'text', 18], ['Temps', 'num', 9], ['Unité', 'text', 9], ['Montant FC', 'fc', 18], ['Montant USD', 'usd', 16]],
+    cols: [['Payé le', 'date', 12], ['Pompiste', 'text', 24], ['Mois concerné', 'text', 18], ['Temps', 'num', 9], ['Unité', 'text', 9], ['Montant FC', 'fc', 18], ['Montant USD', 'usd', 16], ['Manquant reporté', 'fc', 18]],
     items: (d) => d.salaryPayments, date: (p) => p.date_paiement,
-    row: (p, d) => [day(p.date_paiement), pomp(d, p.pompiste_id), monthLabel(p.mois_concerne), p.temps_travail, p.temps_unite, p.montant_paye_fc, p.montant_paye_usd],
+    row: (p, d) => [day(p.date_paiement), pomp(d, p.pompiste_id), monthLabel(p.mois_concerne), p.temps_travail, p.temps_unite, p.montant_paye_fc, p.montant_paye_usd, p.manquant_reporte_fc ?? 0],
   }),
   def({
     id: 'augmentations', label: 'Modifications de salaire', group: 'Personnel',

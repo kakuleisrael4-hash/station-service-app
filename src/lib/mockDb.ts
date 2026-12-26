@@ -10,7 +10,7 @@ import type {
   Report, Role, Settings,
 } from '@/types';
 import { computeReport, expenseFC } from './calc';
-import { computeCapital } from './selectors';
+import { computeCapital, manquantApresPaie } from './selectors';
 import { fileToDataUrl, fileToRawDataUrl } from './files';
 import { currentPeriod, monthLabel, todayISO } from './format';
 import { CISTERNS_DEF, DEFAULT_EXPENSE_CATEGORIES, DEFAULT_LANDING, DEFAULT_SETTINGS, PUMPS } from '@/constants';
@@ -303,21 +303,23 @@ export const mockDb: StationDB = {
   async paySalary(input: SalaryPaymentInput, paidBy) {
     const pp = store.pompistes.find((p) => p.id === input.pompiste_id);
     if (!pp) return;
+    const paidFc = Math.round(input.montant_paye_fc * 100) / 100, paidUsd = Math.round(input.montant_paye_usd * 100) / 100;
+    // La part du manquant qui dépasse le salaire est reportée au mois suivant.
+    const reste = manquantApresPaie(pp, paidFc, paidUsd, store.settings.taux_journalier);
     store.salaryPayments = [{
       id: uid(), pompiste_id: input.pompiste_id, mois_concerne: input.mois_concerne,
       date_paiement: input.date_paiement, temps_travail: input.temps_travail, temps_unite: input.temps_unite,
-      montant_paye_fc: input.montant_paye_fc, montant_paye_usd: input.montant_paye_usd,
+      montant_paye_fc: paidFc, montant_paye_usd: paidUsd, manquant_reporte_fc: reste,
       valide_par: paidBy.id, created_at: new Date().toISOString(),
     }, ...store.salaryPayments];
-    // Remise à zéro du cumul des manquants (nouveau cycle propre).
-    pp.cumul_manquants_mois = 0;
+    pp.cumul_manquants_mois = reste;
     // Notification au pompiste.
     if (pp.user_id) {
       const label = monthLabel(input.mois_concerne);
       store.notifications = [{
         id: uid(), user_id: pp.user_id, type: 'info', title: '💰 Salaire versé',
-        body: `Votre salaire pour le mois de ${label} a été versé le ${input.date_paiement}. Temps enregistré : ${input.temps_travail} ${input.temps_unite}.`,
-        meta: { fc: input.montant_paye_fc, usd: input.montant_paye_usd, mois: input.mois_concerne }, read: false, created_at: new Date().toISOString(),
+        body: `Votre salaire pour le mois de ${label} a été versé le ${input.date_paiement}. Temps enregistré : ${input.temps_travail} ${input.temps_unite}.${reste > 0 ? ` Manquant reporté au mois suivant : ${reste.toLocaleString('fr-FR')} FC.` : ''}`,
+        meta: { fc: paidFc, usd: paidUsd, mois: input.mois_concerne, reporte: reste }, read: false, created_at: new Date().toISOString(),
       }, ...store.notifications];
     }
     snapshotCapital(); // décaissement -> caisse/capital à jour

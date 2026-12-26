@@ -147,7 +147,7 @@ export default function AdminDashboard() {
             <StatCard label="Caisse du mois" value={<AnimatedNumber value={caisseMois} format={fc} />} accent="text-energy-400" />
             <StatCard label="Volume Super (mois)" value={liters(volSuper)} icon={<Droplets className="h-4 w-4 text-energy-400" />} accent="text-energy-300" />
             <StatCard label="Volume Gasoil (mois)" value={liters(volGasoil)} icon={<Fuel className="h-4 w-4 text-fuel-400" />} accent="text-fuel-300" />
-            <StatCard label="Manquants (mois)" value={fc(rh.totalManquants)} accent="text-rose-400" />
+            <StatCard label="Manquants en cours" value={fc(rh.totalManquants)} accent="text-rose-400" />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {cisterns.map((s) => (

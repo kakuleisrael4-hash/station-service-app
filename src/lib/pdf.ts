@@ -332,14 +332,15 @@ export async function exportPayslipPDF(pompiste: PompisteProfile, period: string
       ['Retenues (manquants)', `− ${fc(b.retenue_fc)}`, b.retenue_usd > 0 ? `− ${usd(b.retenue_usd)}` : '—'],
       ['NET À PAYER', fc(b.net_fc), usd(b.net_usd)],
       ['NET CONSOLIDÉ (≈ FC)', fc(b.net_total_fc), ''],
+      ...(b.reste_fc > 0 ? [['Manquant reporté au mois suivant', fc(b.reste_fc), '']] : []),
     ],
     pageBreak: 'avoid',
     headStyles: { fillColor: GREEN, textColor: DARK },
     styles: { ...baseTable().styles, fontSize: 11 },
     columnStyles: { 0: { cellWidth: 90 }, 1: { cellWidth: 50, halign: 'right' }, 2: { cellWidth: 42, halign: 'right' } },
     didParseCell: (d: any) => {
-      if (d.section === 'body' && d.row.index === 1 && d.column.index > 0) d.cell.styles.textColor = [220, 38, 38];
-      if (d.section === 'body' && d.row.index >= 2) { d.cell.styles.fontStyle = 'bold'; if (d.column.index > 0) d.cell.styles.textColor = GREEN; }
+      if (d.section === 'body' && (d.row.index === 1 || d.row.index === 4) && d.column.index > 0) d.cell.styles.textColor = [220, 38, 38];
+      if (d.section === 'body' && (d.row.index === 2 || d.row.index === 3)) { d.cell.styles.fontStyle = 'bold'; if (d.column.index > 0) d.cell.styles.textColor = GREEN; }
     },
   });
 

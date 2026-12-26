@@ -204,7 +204,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         }) : DEFAULT_LANDING,
         notifications: (notifs.data ?? []) as any,
         salaryHistory: (salary.data ?? []) as any,
-        salaryPayments: (salaryPays.data ?? []).map((p: any) => ({ ...p, temps_travail: n(p.temps_travail), montant_paye_fc: n(p.montant_paye_fc), montant_paye_usd: n(p.montant_paye_usd) })) as any,
+        salaryPayments: (salaryPays.data ?? []).map((p: any) => ({ ...p, temps_travail: n(p.temps_travail), montant_paye_fc: n(p.montant_paye_fc), montant_paye_usd: n(p.montant_paye_usd), manquant_reporte_fc: n(p.manquant_reporte_fc) })) as any,
       };
     },
 
@@ -316,7 +316,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (error) throw new Error(error.message);
     },
     async paySalary(input) {
-      // Fonction SQL transactionnelle : insert paie + reset cumul manquants + notif + snapshot capital.
+      // Fonction SQL transactionnelle : insert paie + solde/report du manquant + notif + snapshot capital.
       const { error } = await sb.rpc('pay_salary', {
         p_pompiste_id: input.pompiste_id, p_mois: input.mois_concerne, p_date: input.date_paiement,
         p_temps: input.temps_travail, p_unite: input.temps_unite,

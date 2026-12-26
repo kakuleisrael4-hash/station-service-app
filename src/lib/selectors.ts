@@ -101,13 +101,15 @@ export interface PayrollBreakdown {
   retenue_usd: number; // dépassement converti puis déduit de la part USD
   net_fc: number;
   net_usd: number;
+  reste_fc: number; // manquant dépassant tout le salaire : reporté au mois suivant
   net_total_fc: number; // net consolidé en FC (net_fc + net_usd * taux)
 }
 
 /**
  * Salaire net bi-devise. Le manquant (FC) coupe d'abord dans la part FC ;
  * si le manquant dépasse le FC disponible, le reste est converti en USD
- * (au taux du jour) et déduit de la part USD.
+ * (au taux du jour) et déduit de la part USD. Au-delà du salaire entier, le
+ * reste (reste_fc) est reporté au mois suivant : le net n'est jamais négatif.
  */
 export function payrollOf(p: PompisteProfile, taux: number): PayrollBreakdown {
   const base_fc = p.base_salary;
@@ -115,10 +117,22 @@ export function payrollOf(p: PompisteProfile, taux: number): PayrollBreakdown {
   const manq = p.cumul_manquants_mois; // FC
   const retenue_fc = Math.min(manq, base_fc);
   const overflow_fc = manq - retenue_fc; // reste après épuisement de la part FC
-  const retenue_usd = taux > 0 ? overflow_fc / taux : 0;
+  const retenue_usd = taux > 0 ? Math.min(overflow_fc / taux, base_usd) : 0;
+  const reste_fc = Math.max(0, Math.round((overflow_fc - retenue_usd * taux) * 100) / 100);
   const net_fc = base_fc - retenue_fc;
   const net_usd = base_usd - retenue_usd;
-  return { base_fc, base_usd, retenue_fc, retenue_usd, net_fc, net_usd, net_total_fc: net_fc + net_usd * taux };
+  return { base_fc, base_usd, retenue_fc, retenue_usd, net_fc, net_usd, reste_fc, net_total_fc: net_fc + net_usd * taux };
+}
+
+/**
+ * Manquant restant après un paiement (miroir de pay_salary en SQL) : seul ce qui
+ * a réellement été retenu (salaire de base − montant versé) est soldé.
+ */
+export function manquantApresPaie(p: PompisteProfile, paidFc: number, paidUsd: number, taux: number): number {
+  const retenu = Math.max(0, p.base_salary - paidFc) + Math.max(0, p.base_salary_usd - paidUsd) * taux;
+  const reste = Math.round(Math.max(0, p.cumul_manquants_mois - retenu) * 100) / 100;
+  // Arrondi au centime du montant USD : pas de faux report.
+  return paidUsd > 0 && reste <= taux * 0.01 ? 0 : reste;
 }
 
 export interface PayrollRow {

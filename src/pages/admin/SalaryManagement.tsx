@@ -71,12 +71,12 @@ export default function SalaryManagement() {
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Masse salariale (FC)" value={fc(rh.masseSalariale)} icon={<Wallet className="h-4 w-4" />} hint={`USD convertis au taux ${taux}`} />
-        <StatCard label="Total manquants (mois)" value={fc(rh.totalManquants)} accent="text-rose-400" />
+        <StatCard label="Manquants en cours" value={fc(rh.totalManquants)} accent="text-rose-400" />
         <StatCard label="Net global à payer (FC)" value={fc(rh.netGlobal)} accent="text-energy-400" />
       </div>
 
       <Card>
-        <SectionTitle icon={<Wallet className="h-5 w-5" />} title="Gestion des salaires bi-devise" subtitle="Le manquant (FC) coupe d'abord le salaire FC, puis bascule en USD au taux du jour" />
+        <SectionTitle icon={<Wallet className="h-5 w-5" />} title="Gestion des salaires bi-devise" subtitle="Le manquant (FC) coupe d'abord le salaire FC, puis bascule en USD au taux du jour ; au-delà du salaire, le reste est reporté au mois suivant" />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -97,6 +97,7 @@ export default function SalaryManagement() {
                   </td>
                   <td className="py-3 text-right tabular-nums text-rose-400">
                     − {fc(b.retenue_fc)}{b.retenue_usd > 0 && <span className="block text-xs">− {usd(b.retenue_usd)}</span>}
+                    {b.reste_fc > 0 && <span className="block text-xs text-amber-300">+ {fc(b.reste_fc)} à reporter</span>}
                   </td>
                   <td className="py-3 text-right tabular-nums">
                     <span className="font-bold text-energy-400">{fc(b.net_fc)}</span>
@@ -124,7 +125,7 @@ export default function SalaryManagement() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                  <th className="pb-2">Pompiste</th><th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Montant FC</th><th className="pb-2 text-right">Montant USD</th>
+                  <th className="pb-2">Pompiste</th><th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Montant FC</th><th className="pb-2 text-right">Montant USD</th><th className="pb-2 text-right">Reporté</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -138,6 +139,7 @@ export default function SalaryManagement() {
                       <td className="py-2 text-right tabular-nums">{p.temps_travail} {p.temps_unite}</td>
                       <td className="py-2 text-right tabular-nums text-energy-400">{fc(p.montant_paye_fc)}</td>
                       <td className="py-2 text-right tabular-nums text-fuel-300">{p.montant_paye_usd > 0 ? usd(p.montant_paye_usd) : '—'}</td>
+                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc > 0 ? fc(p.manquant_reporte_fc) : '—'}</td>
                     </tr>
                   );
                 })}
@@ -226,12 +228,17 @@ export default function SalaryManagement() {
                 </span>
               </div>
             </div>
+            {payInfo.reste_fc > 0 && (
+              <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">
+                Le manquant dépasse le salaire : <span className="font-bold">{fc(payInfo.reste_fc)}</span> seront reportés au mois suivant.
+              </p>
+            )}
             {alreadyPaid.length > 0 && (
               <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-300 ring-1 ring-rose-400/30">
                 Déjà payé pour {monthLabel(payPeriod)} le {fullDate(alreadyPaid[0].date_paiement)} : vérifiez avant de continuer.
               </p>
             )}
-            <p className="text-xs text-slate-500">À la validation : le cumul des manquants est remis à 0, le montant est décaissé de la caisse, et le pompiste est notifié.</p>
+            <p className="text-xs text-slate-500">À la validation : le manquant retenu est soldé (l'excédent éventuel est reporté), le montant est décaissé de la caisse, et le pompiste est notifié.</p>
 
             <button onClick={confirmPay} disabled={payBusy} className="btn w-full !py-3 bg-energy-500 text-base font-bold text-night-950 hover:bg-energy-400 shadow-glow">
               {payBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <BadgeCheck className="h-5 w-5" />} ENREGISTRER LE PAIEMENT
