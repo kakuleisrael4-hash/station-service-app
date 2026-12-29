@@ -123,7 +123,7 @@ export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', 
  * Modale : carte centrée sur ordinateur, FEUILLE BASSE sur téléphone
  * (monte du bas, poignée, glissable vers le bas pour fermer, zone sûre respectée).
  */
-export function Modal({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
+export function Modal({ open, onClose, children, title, wide }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; wide?: boolean }) {
   const controls = useDragControls();
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -158,7 +158,7 @@ export function Modal({ open, onClose, children, title }: { open: boolean; onClo
           <div className="absolute inset-0 bg-night-950/80 backdrop-blur-sm" onClick={onClose} />
           <motion.div
             ref={panel} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} tabIndex={-1}
-            className="card relative z-10 flex outline-none max-h-[92dvh] w-full flex-col !rounded-b-none !p-0 sm:max-w-md sm:!rounded-2xl"
+            className={`card relative z-10 flex outline-none max-h-[92dvh] w-full flex-col !rounded-b-none !p-0 sm:!rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
             initial={sheet ? { y: '100%' } : { scale: 0.95, y: 14, opacity: 0 }}
             animate={sheet ? { y: 0 } : { scale: 1, y: 0, opacity: 1 }}
             exit={sheet ? { y: '100%' } : { scale: 0.95, y: 14, opacity: 0 }}

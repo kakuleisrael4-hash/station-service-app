@@ -10,6 +10,7 @@ import type { NewDebtInput, NewExpenseInput, NewOrderInput, StationDB, StationDa
 import { getSupabase } from './supabaseClient';
 import { DEFAULT_LANDING, normalizeLanding } from '@/constants';
 import { fileToBlob } from './files';
+import { todayISO } from './format';
 
 const n = (v: unknown) => (v == null ? 0 : Number(v));
 
@@ -125,7 +126,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       const { data: { session } } = await sb.auth.getSession();
       const none = Promise.resolve({ data: [] as any[] });
       const guarded: typeof all = session ? all : () => none;
-      const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, suppliers, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow] =
+      const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, suppliers, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow, staffOps, staffDetails] =
         await Promise.all([
           guarded('users'),
           guarded('pompiste_profiles', [['display_name', true]]),
@@ -139,12 +140,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
           guarded('debts', [['date', false]]),
           guarded('debt_payments'),
           guarded('supplier_orders', [['order_date', false]]),
-          // Table absente tant que migration_fournisseurs.sql n'est pas passée :
-          // le reste de l'application doit continuer à se charger.
-          guarded('suppliers', [['name', true]]).catch((e: Error) => {
-            if (/could not find the table|does not exist/i.test(e.message)) return { data: [] };
-            throw e;
-          }),
+          guarded('suppliers', [['name', true]]),
           guarded('cash_entries', [['date', false]]),
           guarded('currency_exchanges', [['date', false]]),
           guarded('daily_closings', [['closed_at', false]]),
@@ -156,6 +152,13 @@ export function createSupabaseDb(url: string, key: string): StationDB {
           guarded('salary_history', [['changed_at', false]]),
           guarded('salary_payments', [['date_paiement', false]]),
           read<any>((signal) => sb.from('landing_page_content').select('*').limit(1).abortSignal(signal).maybeSingle()),
+          // Tables absentes tant que migration_personnel.sql n'est pas passée :
+          // le reste de l'application doit continuer à se charger.
+          ...[guarded('staff_operations', [['date', false], ['created_at', false]]), guarded('staff_details', [], 'staff_id')].map((q) =>
+            q.catch((e: Error) => {
+              if (/could not find the table|does not exist/i.test(e.message)) return { data: [] as any[], missing: true };
+              throw e;
+            })),
         ]);
       if (opts?.strict && landingRow.error) throw new Error(`Lecture de la vitrine impossible : ${landingRow.error.message}`);
       if (opts?.strict && session && settingsRow.error) throw new Error(`Lecture des paramètres impossible : ${settingsRow.error.message}`);
@@ -163,7 +166,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       const l = landingRow.data as any;
       return {
         users: (users.data ?? []) as any,
-        pompistes: (pompistes.data ?? []).map((p: any) => ({ ...p, base_salary: n(p.base_salary), base_salary_usd: n(p.base_salary_usd), cumul_manquants_mois: n(p.cumul_manquants_mois) })) as any,
+        pompistes: (pompistes.data ?? []).map((p: any) => ({ ...p, base_salary: n(p.base_salary), base_salary_usd: n(p.base_salary_usd), cumul_manquants_mois: n(p.cumul_manquants_mois), cumul_avances_fc: n(p.cumul_avances_fc), cumul_avances_usd: n(p.cumul_avances_usd), poste: p.poste ?? 'Pompiste' })) as any,
         reports: (reports.data ?? []).map((r: any) => mapReport(r, readings.data ?? [], expenses.data ?? [])),
         cisterns: (cisterns.data ?? []).map((c: any) => ({ ...c, capacity_l: n(c.capacity_l), current_l: n(c.current_l), sale_price_fc: n(c.sale_price_fc) })) as any,
         pumps: (pumps.data ?? []) as any,
@@ -211,7 +214,10 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         }) : DEFAULT_LANDING,
         notifications: (notifs.data ?? []) as any,
         salaryHistory: (salary.data ?? []) as any,
-        salaryPayments: (salaryPays.data ?? []).map((p: any) => ({ ...p, temps_travail: n(p.temps_travail), montant_paye_fc: n(p.montant_paye_fc), montant_paye_usd: n(p.montant_paye_usd), manquant_reporte_fc: n(p.manquant_reporte_fc) })) as any,
+        salaryPayments: (salaryPays.data ?? []).map((p: any) => ({ ...p, temps_travail: n(p.temps_travail), montant_paye_fc: n(p.montant_paye_fc), montant_paye_usd: n(p.montant_paye_usd), manquant_reporte_fc: n(p.manquant_reporte_fc), avance_retenue_fc: n(p.avance_retenue_fc), avance_retenue_usd: n(p.avance_retenue_usd), avance_reportee_fc: n(p.avance_reportee_fc), avance_reportee_usd: n(p.avance_reportee_usd) })) as any,
+        staffOperations: staffOps.data.map((o: any) => ({ ...o, amount: n(o.amount) })) as any,
+        staffDetails: staffDetails.data as any,
+        staffReady: !('missing' in staffOps),
       };
     },
 
@@ -452,8 +458,48 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (!res.ok || (out as any)?.error) {
         throw new Error((out as any)?.error || `Création du compte impossible (HTTP ${res.status}). La variable SUPABASE_SERVICE_ROLE_KEY est-elle définie sur Netlify ?`);
       }
+      const { data } = must(await sb.from('pompiste_profiles').select('id').eq('user_id', (out as any).user_id).single());
+      return data!.id as string;
+    },
+    async saveStaff(id, { profile, details, files }) {
+      const bucket = sb.storage.from('personnel');
+      const old = must(await sb.from('staff_details').select('*').eq('staff_id', id).maybeSingle()).data as any;
+      const added: string[] = [];
+      const paths: Record<string, string | null> = {};
+      try {
+        for (const [slot, file] of Object.entries(files)) {
+          if (!file) { paths[slot] = null; continue; }
+          const blob = await fileToBlob(file);
+          const path = `${id}/${crypto.randomUUID()}.${blob.type === 'image/png' ? 'png' : 'jpg'}`;
+          must(await bucket.upload(path, blob, { contentType: blob.type, upsert: false }));
+          added.push(path);
+          paths[slot] = path;
+        }
+        must(await sb.from('pompiste_profiles').upsert({ id, ...profile }));
+        must(await sb.from('staff_details').upsert({ staff_id: id, ...details, ...paths, updated_at: new Date().toISOString() }));
+      } catch (e) {
+        if (added.length) await bucket.remove(added);
+        throw e;
+      }
+      // Anciennes photos remplacées ou retirées : on ne garde pas de pièce d'identité inutile.
+      const gone = Object.keys(paths).map((slot) => old?.[slot]).filter(Boolean);
+      if (gone.length) await bucket.remove(gone);
+    },
+    async addStaffOperation(i) {
+      must(await sb.rpc('add_staff_operation', { p_staff_id: i.staff_id, p_kind: i.kind, p_currency: i.currency, p_amount: i.amount, p_date: i.date, p_motif: i.motif, p_pending: i.pending, p_from_cash: i.from_cash }));
+    },
+    async decideStaffOperation(id, accept) {
+      must(await sb.rpc('decide_staff_operation', { p_id: id, p_accept: accept, p_date: todayISO() }));
+    },
+    async deleteStaffOperation(id) {
+      must(await sb.rpc('delete_staff_operation', { p_id: id }));
+    },
+    async staffFileUrls(paths) {
+      const { data } = must(await sb.storage.from('personnel').createSignedUrls(paths, 3600));
+      return Object.fromEntries((data ?? []).flatMap((f) => (f.path && f.signedUrl ? [[f.path, f.signedUrl]] : [])));
     },
     async deletePompiste(pompisteId) {
+      const { data: files } = await sb.from('staff_details').select('photo_path,id_front_path,id_back_path,doc_path').eq('staff_id', pompisteId).maybeSingle();
       const { data: { session } } = await sb.auth.getSession();
       const res = await fetch('/.netlify/functions/delete-pompiste', {
         method: 'POST',
@@ -462,6 +508,8 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || (out as any)?.error) throw new Error((out as any)?.error || `Suppression impossible (HTTP ${res.status}).`);
+      const paths = Object.values(files ?? {}).filter(Boolean) as string[];
+      if (paths.length) await sb.storage.from('personnel').remove(paths);
     },
     async updatePompiste(id, patch) {
       must(await sb.from('pompiste_profiles').update(patch).eq('id', id));

@@ -2,7 +2,7 @@
 //  Sélecteurs / agrégations dérivées (purs, testables).
 // =====================================================================
 import type {
-  CashEntry, Cistern, CurrencyExchange, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SalaryPayment, Supplier, SupplierOrder,
+  CashEntry, Cistern, CurrencyExchange, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SalaryPayment, StaffOperation, Supplier, SupplierOrder,
 } from '@/types';
 import { currentPeriod } from './format';
 
@@ -23,7 +23,7 @@ export function leaderboard(
   period = currentPeriod(),
 ): ChampionRow[] {
   const rows: ChampionRow[] = pompistes
-    .filter((p) => p.active)
+    .filter((p) => p.active && isPompiste(p))
     .map((pompiste) => {
       const rs = reports.filter((r) => r.pompiste_id === pompiste.id && inPeriod(r, period));
       const volume = rs.reduce((s, r) => s + r.essence_litrage + r.gasoil_litrage, 0);
@@ -98,42 +98,66 @@ export interface PayrollBreakdown {
   base_fc: number;
   base_usd: number;
   retenue_fc: number; // manquant déduit de la part FC
-  retenue_usd: number; // dépassement converti puis déduit de la part USD
+  retenue_usd: number; // manquant déduit de la part USD (converti au taux)
+  avance_fc: number; // avances déduites de la part FC
+  avance_usd: number; // avances déduites de la part USD
   net_fc: number;
   net_usd: number;
   reste_fc: number; // manquant dépassant tout le salaire : reporté au mois suivant
+  reste_avance_fc: number; // avances dépassant tout le salaire : reportées
+  reste_avance_usd: number;
   net_total_fc: number; // net consolidé en FC (net_fc + net_usd * taux)
 }
 
+const cents = (x: number) => Math.max(0, Math.round(x * 100) / 100);
+
 /**
- * Salaire net bi-devise. Le manquant (FC) coupe d'abord dans la part FC ;
- * si le manquant dépasse le FC disponible, le reste est converti en USD
- * (au taux du jour) et déduit de la part USD. Au-delà du salaire entier, le
- * reste (reste_fc) est reporté au mois suivant : le net n'est jamais négatif.
+ * Répartit ce que doit l'employé sur les sommes retenues (miroir de pay_salary
+ * en SQL). Chaque devise est retenue d'abord sur sa part de salaire (manquants
+ * avant avances), puis le surplus sur l'autre part au taux du jour.
  */
-export function payrollOf(p: PompisteProfile, taux: number): PayrollBreakdown {
-  const base_fc = p.base_salary;
-  const base_usd = p.base_salary_usd;
-  const manq = p.cumul_manquants_mois; // FC
-  const retenue_fc = Math.min(manq, base_fc);
-  const overflow_fc = manq - retenue_fc; // reste après épuisement de la part FC
-  const retenue_usd = taux > 0 ? Math.min(overflow_fc / taux, base_usd) : 0;
-  const reste_fc = Math.max(0, Math.round((overflow_fc - retenue_usd * taux) * 100) / 100);
-  const net_fc = base_fc - retenue_fc;
-  const net_usd = base_usd - retenue_usd;
-  return { base_fc, base_usd, retenue_fc, retenue_usd, net_fc, net_usd, reste_fc, net_total_fc: net_fc + net_usd * taux };
+function settle(p: PompisteProfile, keptFc: number, keptUsd: number, taux: number) {
+  let fc = keptFc, usd = keptUsd;
+  let m = p.cumul_manquants_mois, af = p.cumul_avances_fc, au = p.cumul_avances_usd;
+  const t = { retenue_fc: 0, retenue_usd: 0, avance_fc: 0, avance_usd: 0 };
+  let x = Math.min(au, usd); au -= x; usd -= x; t.avance_usd += x;
+  x = Math.min(m, fc); m -= x; fc -= x; t.retenue_fc += x;
+  x = Math.min(af, fc); af -= x; fc -= x; t.avance_fc += x;
+  if (taux > 0) {
+    x = Math.min(m, usd * taux); m -= x; usd -= x / taux; t.retenue_usd += x / taux;
+    x = Math.min(af, usd * taux); af -= x; usd -= x / taux; t.avance_usd += x / taux;
+    x = Math.min(au, fc / taux); au -= x; fc -= x * taux; t.avance_fc += x * taux;
+  }
+  return { ...t, fc: Math.max(0, fc), usd: Math.max(0, usd), m: cents(m), af: cents(af), au: cents(au) };
 }
 
 /**
- * Manquant restant après un paiement (miroir de pay_salary en SQL) : seul ce qui
- * a réellement été retenu (salaire de base − montant versé) est soldé.
+ * Salaire net bi-devise : salaire de base − manquants − avances. Ce qui dépasse
+ * le salaire entier est reporté au mois suivant : le net n'est jamais négatif.
  */
-export function manquantApresPaie(p: PompisteProfile, paidFc: number, paidUsd: number, taux: number): number {
-  const retenu = Math.max(0, p.base_salary - paidFc) + Math.max(0, p.base_salary_usd - paidUsd) * taux;
-  const reste = Math.round(Math.max(0, p.cumul_manquants_mois - retenu) * 100) / 100;
-  // Arrondi au centime du montant USD : pas de faux report.
-  return paidUsd > 0 && reste <= taux * 0.01 ? 0 : reste;
+export function payrollOf(p: PompisteProfile, taux: number): PayrollBreakdown {
+  const s = settle(p, p.base_salary, p.base_salary_usd, taux);
+  return {
+    base_fc: p.base_salary, base_usd: p.base_salary_usd,
+    retenue_fc: s.retenue_fc, retenue_usd: s.retenue_usd, avance_fc: s.avance_fc, avance_usd: s.avance_usd,
+    net_fc: s.fc, net_usd: s.usd, reste_fc: s.m, reste_avance_fc: s.af, reste_avance_usd: s.au,
+    net_total_fc: s.fc + s.usd * taux,
+  };
 }
+
+/**
+ * Ce que l'employé doit encore après un paiement (miroir de pay_salary en SQL) :
+ * seul ce qui a réellement été retenu (salaire de base − montant versé) est soldé.
+ */
+export function resteApresPaie(p: PompisteProfile, paidFc: number, paidUsd: number, taux: number) {
+  const s = settle(p, Math.max(0, p.base_salary - paidFc), Math.max(0, p.base_salary_usd - paidUsd), taux);
+  // Arrondi au centime du montant USD : pas de faux report.
+  const z = (x: number) => (paidUsd > 0 && x <= taux * 0.01 ? 0 : x);
+  return { manquant: z(s.m), avance_fc: z(s.af), avance_usd: s.au };
+}
+
+/** Seuls les pompistes font des rapports et entrent au classement. */
+export const isPompiste = (p: PompisteProfile) => /pompiste/i.test(p.poste);
 
 export interface PayrollRow {
   pompiste: PompisteProfile;
@@ -166,8 +190,9 @@ export function stationRH(pompistes: PompisteProfile[], taux: number) {
   const active = pompistes.filter((p) => p.active);
   const masseSalariale = active.reduce((s, p) => s + p.base_salary + p.base_salary_usd * taux, 0);
   const totalManquants = active.reduce((s, p) => s + p.cumul_manquants_mois, 0);
+  const totalAvances = active.reduce((s, p) => s + p.cumul_avances_fc + p.cumul_avances_usd * taux, 0);
   const netGlobal = active.reduce((s, p) => s + payrollOf(p, taux).net_total_fc, 0);
-  return { masseSalariale, totalManquants, netGlobal, headcount: active.length };
+  return { masseSalariale, totalManquants, totalAvances, netGlobal, headcount: active.length };
 }
 
 // ===================== FINANCE : CAISSE / CAPITAL ====================
@@ -229,6 +254,7 @@ export function computeCaisse(
   cashEntries: CashEntry[] = [],
   salaryPayments: SalaryPayment[] = [],
   exchanges: CurrencyExchange[] = [],
+  staffOps: StaffOperation[] = [],
 ): CaisseBalance {
   // Caisse = uniquement les rapports CLÔTURÉS (reconnaissance financière à la clôture).
   const valides = reports.filter((r) => r.status === 'valide' && r.closed);
@@ -251,8 +277,10 @@ export function computeCaisse(
   const fcToUsd = exchanges.filter((e) => e.direction === 'fc_to_usd');
   const exchFcDelta = usdToFc.reduce((s, e) => s + e.amount_to, 0) - fcToUsd.reduce((s, e) => s + e.amount, 0);
   const exchUsdDelta = fcToUsd.reduce((s, e) => s + e.amount_to, 0) - usdToFc.reduce((s, e) => s + e.amount, 0);
-  const fc = salesFC + payFC + apportFC + exchFcDelta - expFC - fournisseurs - salaireFC;
-  const usd = salesUSD + payUSD + apportUSD + exchUsdDelta - expUSD - salaireUSD;
+  // Personnel : avances versées (−) et remboursements reçus (+). Une demande en attente ne compte pas.
+  const perso = (c: string) => staffOps.filter((o) => o.status === 'accordee' && o.currency === c).reduce((s, o) => s + o.amount * o.caisse, 0);
+  const fc = salesFC + payFC + apportFC + exchFcDelta + perso('FC') - expFC - fournisseurs - salaireFC;
+  const usd = salesUSD + payUSD + apportUSD + exchUsdDelta + perso('USD') - expUSD - salaireUSD;
   return { fc, usd, total_fc: fc + usd * taux };
 }
 
@@ -322,8 +350,9 @@ export function computeCapital(
   cashEntries: CashEntry[] = [],
   salaryPayments: SalaryPayment[] = [],
   exchanges: CurrencyExchange[] = [],
+  staffOps: StaffOperation[] = [],
 ): CapitalBreakdown {
-  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges).total_fc;
+  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps).total_fc;
   const sv = stockValue(cisterns, buyPrices);
   const ov = pendingOrdersValue(orders);
   const ofc = pendingOrdersFullCost(orders);
@@ -377,8 +406,9 @@ export function capitalByCurrency(
   cashEntries: CashEntry[] = [],
   salaryPayments: SalaryPayment[] = [],
   exchanges: CurrencyExchange[] = [],
+  staffOps: StaffOperation[] = [],
 ): CapitalByCurrency {
-  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges);
+  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps);
   const stock = stockValue(cisterns, buyPrices);
   const orders_ = pendingOrdersValue(orders);
   const usdTotal = caisse.usd;

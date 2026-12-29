@@ -10,6 +10,11 @@ export function usd(value: number | null | undefined): string {
   return `$${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+export const money = (value: number, currency: string) => (currency === 'USD' ? usd(value) : fc(value));
+
+/** « 50 000 FC + $20,00 », sans la part nulle. */
+export const moneyPair = (f: number, d: number) => (d > 0 ? (f > 0 ? `${fc(f)} + ${usd(d)}` : usd(d)) : fc(f));
+
 export function liters(value: number | null | undefined): string {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
   // Max 2 décimales : jamais de flottants bruts (0.30000000000000004 L) ni

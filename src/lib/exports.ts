@@ -2,9 +2,9 @@
 //  Centre de téléchargement : catalogue des registres (une définition par
 //  registre, partagée par le PDF et l'Excel) et archive ZIP complète.
 // =====================================================================
-import type { StationData } from './db';
+import { getDb, type StationData } from './db';
 import type { Attachment } from '@/types';
-import { FUEL_LABEL } from '@/constants';
+import { FUEL_LABEL, STAFF_OP } from '@/constants';
 import { debtPaid, debtRemaining, orderCashOut, supplierStats } from './selectors';
 import { currentPeriod, monthLabel } from './format';
 import { exportClosingPDF, exportPayslipPDF, exportReportPDF, exportTablePDF, type PdfFile } from './pdf';
@@ -18,6 +18,7 @@ type Value = string | number | null | undefined;
 type Col = [string, Kind, number];
 interface Def<T> {
   id: string; label: string; group: string;
+  hideEmpty?: boolean; // registre absent de la liste quand il est vide
   cols: Col[];
   items: (d: StationData) => T[];
   /** Date servant au filtre de période ; absent = fiche de référence, toujours complète. */
@@ -35,7 +36,7 @@ function day(iso: string | null | undefined): string {
 }
 const inPeriod = (iso: string, p: Period) => { const d = day(iso); return (!p.from || d >= p.from) && (!p.to || d <= p.to); };
 
-const pomp = (d: StationData, id: string | null | undefined) => d.pompistes.find((p) => p.id === id)?.display_name ?? 'Pompiste supprimé';
+const pomp = (d: StationData, id: string | null | undefined) => d.pompistes.find((p) => p.id === id)?.display_name ?? 'Employé supprimé';
 const cit = (d: StationData, id: string) => d.cisterns.find((c) => c.id === id)?.name ?? id;
 const DECISION = { aucun: '', tolere: 'Toléré', debit_salaire: 'Déduit du salaire' } as const;
 const ORDER: Record<string, string> = { en_cours: 'En cours', partielle: 'Partielle', livre: 'Livrée' };
@@ -127,19 +128,32 @@ const DEFS: Def<any>[] = [
     row: (c) => [day(c.date), c.caisse, c.stock_value, c.orders_value, c.capital],
   }),
   def({
-    id: 'pompistes', label: 'Fiches des pompistes', group: 'Personnel',
-    cols: [['Nom', 'text', 24], ['Téléphone', 'text', 16], ['Salaire FC', 'fc', 16], ['Salaire USD', 'usd', 14], ['Manquants en cours', 'fc', 18], ['Statut', 'text', 10]],
-    items: (d) => d.pompistes, row: (p) => [p.display_name, p.phone, p.base_salary, p.base_salary_usd, p.cumul_manquants_mois, p.active ? 'Actif' : 'Inactif'],
+    id: 'personnel', label: 'Fiches du personnel', group: 'Personnel',
+    cols: [['Nom', 'text', 22], ['Poste', 'text', 16], ['Téléphone', 'text', 15], ['Salaire FC', 'fc', 14], ['Salaire USD', 'usd', 13], ['Manquants', 'fc', 13], ['Avances FC', 'fc', 13], ['Avances USD', 'usd', 13], ['Statut', 'text', 10]],
+    items: (d) => d.pompistes, row: (p) => [p.display_name, p.poste, p.phone, p.base_salary, p.base_salary_usd, p.cumul_manquants_mois, p.cumul_avances_fc, p.cumul_avances_usd, p.active ? 'Actif' : 'Parti'],
+  }),
+  def({
+    // Administrateur seul : la base ne donne ces lignes à personne d'autre.
+    id: 'identites', label: 'Informations du personnel', group: 'Personnel', hideEmpty: true,
+    cols: [['Nom', 'text', 18], ['Naissance', 'date', 11], ['Lieu', 'text', 13], ['Sexe', 'text', 6], ['État civil', 'text', 11], ['Pièce', 'text', 14], ['Numéro', 'text', 14], ['Embauche', 'date', 11], ['Adresse', 'text', 20], ['Urgence', 'text', 22]],
+    items: (d) => d.staffDetails,
+    row: (x, d) => [d.pompistes.find((p) => p.id === x.staff_id)?.display_name ?? '', day(x.birth_date), x.birth_place, x.sex, x.marital_status, x.id_type, x.id_number, day(x.hire_date), x.address, [x.emergency_name, x.emergency_phone].filter(Boolean).join(' · ')],
+  }),
+  def({
+    id: 'operations-personnel', label: 'Avances et manquants du personnel', group: 'Personnel',
+    cols: [['Date', 'date', 11], ['Employé', 'text', 20], ['Opération', 'text', 22], ['FC', 'fc', 14], ['USD', 'usd', 12], ['Caisse', 'text', 9], ['État', 'text', 11], ['Motif', 'text', 26]],
+    items: (d) => d.staffOperations, date: (o) => o.date,
+    row: (o) => [day(o.date), o.staff_name, STAFF_OP[o.kind].label, o.currency === 'FC' ? o.amount : null, o.currency === 'USD' ? o.amount : null, o.status !== 'accordee' || !o.caisse ? 'Aucun' : o.caisse < 0 ? 'Sortie' : 'Entrée', o.status === 'accordee' ? 'Fait' : o.status === 'refusee' ? 'Refusée' : 'En attente', o.motif],
   }),
   def({
     id: 'paies', label: 'Salaires versés', group: 'Personnel',
-    cols: [['Payé le', 'date', 12], ['Pompiste', 'text', 24], ['Mois concerné', 'text', 18], ['Temps', 'num', 9], ['Unité', 'text', 9], ['Montant FC', 'fc', 18], ['Montant USD', 'usd', 16], ['Manquant reporté', 'fc', 18]],
+    cols: [['Payé le', 'date', 11], ['Employé', 'text', 20], ['Mois concerné', 'text', 15], ['Temps', 'num', 8], ['Unité', 'text', 8], ['Montant FC', 'fc', 14], ['Montant USD', 'usd', 13], ['Avance retenue FC', 'fc', 14], ['Avance retenue USD', 'usd', 13], ['Manquant reporté', 'fc', 14], ['Avance reportée FC', 'fc', 14], ['Avance reportée USD', 'usd', 13]],
     items: (d) => d.salaryPayments, date: (p) => p.date_paiement,
-    row: (p, d) => [day(p.date_paiement), pomp(d, p.pompiste_id), monthLabel(p.mois_concerne), p.temps_travail, p.temps_unite, p.montant_paye_fc, p.montant_paye_usd, p.manquant_reporte_fc ?? 0],
+    row: (p, d) => [day(p.date_paiement), pomp(d, p.pompiste_id), monthLabel(p.mois_concerne), p.temps_travail, p.temps_unite, p.montant_paye_fc, p.montant_paye_usd, p.avance_retenue_fc, p.avance_retenue_usd, p.manquant_reporte_fc, p.avance_reportee_fc, p.avance_reportee_usd],
   }),
   def({
     id: 'augmentations', label: 'Modifications de salaire', group: 'Personnel',
-    cols: [['Date', 'date', 12], ['Pompiste', 'text', 24], ['Ancien FC', 'fc', 16], ['Nouveau FC', 'fc', 16], ['Ancien USD', 'usd', 14], ['Nouveau USD', 'usd', 14]],
+    cols: [['Date', 'date', 12], ['Employé', 'text', 24], ['Ancien FC', 'fc', 16], ['Nouveau FC', 'fc', 16], ['Ancien USD', 'usd', 14], ['Nouveau USD', 'usd', 14]],
     items: (d) => d.salaryHistory, date: (h) => h.changed_at,
     row: (h, d) => [day(h.changed_at), pomp(d, h.pompiste_id), h.old_salary, h.new_salary, h.old_salary_usd, h.new_salary_usd],
   }),
@@ -152,8 +166,9 @@ const DEFS: Def<any>[] = [
 ];
 
 export function buildDatasets(data: StationData, period: Period): Dataset[] {
-  return DEFS.map((f) => {
+  return DEFS.flatMap((f) => {
     let items = f.items(data);
+    if (f.hideEmpty && !items.length) return [];
     if (f.date) {
       const at = f.date;
       items = items.filter((x) => inPeriod(at(x), period)).sort((a, b) => at(b).localeCompare(at(a)));
@@ -221,6 +236,15 @@ export function attachmentsOf(data: StationData, period: Period): { date: string
     .flatMap((a) => (a.attachments ?? []).map((file) => ({ date: day(a.created_at), file })));
 }
 
+/** Photos et pièces d'identité : seul l'administrateur en reçoit la liste. */
+function staffFilesOf(data: StationData) {
+  const names = { photo_path: 'photo', id_front_path: 'piece-recto', id_back_path: 'piece-verso', doc_path: 'document' } as const;
+  return data.staffDetails.flatMap((d) => (Object.keys(names) as (keyof typeof names)[]).flatMap((slot) => {
+    const path = d[slot];
+    return path ? [{ path, name: `${pomp(data, d.staff_id)}_${names[slot]}${path.startsWith('data:image/png') || path.endsWith('.png') ? '.png' : '.jpg'}` }] : [];
+  }));
+}
+
 export interface ZipResult { blob: Blob; name: string; files: number; missing: string[] }
 
 export async function buildArchive(
@@ -244,7 +268,12 @@ export async function buildArchive(
   const reports = data.reports.filter((r) => inPeriod(r.report_date, period)).sort((a, b) => a.report_date.localeCompare(b.report_date));
   const closings = data.dailyClosings.filter((c) => inPeriod(c.closed_at, period));
   const staff = data.pompistes.filter((p) => p.active);
-  const media = withAttachments ? attachmentsOf(data, period) : [];
+  const staffFiles = withAttachments ? staffFilesOf(data) : [];
+  const urls = staffFiles.length ? await getDb().staffFileUrls(staffFiles.map((f) => f.path)) : {};
+  const media = [
+    ...(withAttachments ? attachmentsOf(data, period) : []).map(({ date, file }) => ({ dir: 'Pieces jointes/', name: `${date}_${file.file_name}`, url: file.file_url })),
+    ...staffFiles.map((f) => ({ dir: 'Personnel/', name: f.name, url: urls[f.path] })),
+  ];
   const total = 1 + sets.length + reports.length + closings.length + staff.length + media.length;
   let done = 0;
   const step = async (what: string) => {
@@ -262,12 +291,12 @@ export async function buildArchive(
     await step('Clôtures');
   }
   for (const p of staff) { await addPdf('Fiches de paie/', await exportPayslipPDF(p, currentPeriod(), data.settings.taux_journalier, { save: false })); await step('Fiches de paie'); }
-  for (const { date, file } of media) {
+  for (const { dir, name, url } of media) {
     try {
-      const res = await fetch(file.file_url);
+      const res = await fetch(url);
       if (!res.ok) throw new Error(String(res.status));
-      add('Pieces jointes/', `${date}_${file.file_name}`, new Uint8Array(await res.arrayBuffer()));
-    } catch { missing.push(file.file_name); }
+      add(dir, name, new Uint8Array(await res.arrayBuffer()));
+    } catch { missing.push(name); }
     await step('Pièces jointes');
   }
   if (missing.length) add('', 'FICHIERS_MANQUANTS.txt', new TextEncoder().encode(`Pièces jointes non récupérées :\r\n${missing.join('\r\n')}\r\n`));

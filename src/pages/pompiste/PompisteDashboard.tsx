@@ -1,5 +1,5 @@
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { Home, LineChart as LineIcon, Wallet, Star, MessageSquare, Droplets, Fuel, TrendingDown, FileDown, BadgeCheck } from 'lucide-react';
+import { Home, LineChart as LineIcon, Wallet, Star, MessageSquare, Droplets, Fuel, TrendingDown, FileDown, BadgeCheck, HandCoins } from 'lucide-react';
 import { exportPayslipPDF } from '@/lib/pdf';
 import DashboardShell from '@/components/DashboardShell';
 import { MobileTabBar } from '@/components/SideNav';
@@ -9,8 +9,9 @@ import { Card, SectionTitle, StatCard, StarRating, EmptyState } from '@/componen
 import { useAuth } from '@/context/AuthContext';
 import { useTab } from '@/lib/useTab';
 import { useData } from '@/context/DataContext';
+import { STAFF_OP } from '@/constants';
 import { pompisteDaily, payrollOf } from '@/lib/selectors';
-import { fc, usd, liters, shortDate, fullDate, currentPeriod, monthLabel } from '@/lib/format';
+import { fc, usd, money, moneyPair, liters, shortDate, fullDate, currentPeriod, monthLabel } from '@/lib/format';
 
 const TAB_IDS = ['communique', 'performances', 'compte'] as const;
 type Tab = (typeof TAB_IDS)[number];
@@ -22,13 +23,14 @@ const TABS: { id: Tab; label: string; short: string; icon: React.ReactNode }[] =
 
 export default function PompisteDashboard() {
   const { user } = useAuth();
-  const { reports, pompistes, settings, salaryPayments } = useData();
+  const { reports, pompistes, settings, salaryPayments, staffOperations } = useData();
   const [tab, setTab] = useTab(TAB_IDS);
 
   const me = pompistes.find((p) => p.id === user?.pompiste_id || p.user_id === user?.id);
   const myPayments = salaryPayments
     .filter((p) => p.pompiste_id === me?.id)
     .sort((a, b) => b.date_paiement.localeCompare(a.date_paiement));
+  const myOps = staffOperations.filter((o) => !!me && o.staff_id === me.id);
   const myReports = reports
     .filter((r) => r.pompiste_id === me?.id && r.status === 'valide')
     .sort((a, b) => b.report_date.localeCompare(a.report_date));
@@ -160,6 +162,12 @@ export default function PompisteDashboard() {
                 <span className="flex items-center gap-2 text-rose-300"><TrendingDown className="h-4 w-4" /> Retenues (manquants)</span>
                 <span className="text-right text-lg font-bold tabular-nums text-rose-400">− {fc(pay!.retenue_fc)}{pay!.retenue_usd > 0 && <span className="block text-sm">− {usd(pay!.retenue_usd)}</span>}</span>
               </div>
+              {(pay!.avance_fc > 0 || pay!.avance_usd > 0) && (
+                <div className="flex items-center justify-between rounded-xl bg-amber-500/10 px-4 py-3 ring-1 ring-amber-400/30">
+                  <span className="text-amber-200">Avances déjà reçues</span>
+                  <span className="text-right text-lg font-bold tabular-nums text-amber-300">− {moneyPair(pay!.avance_fc, pay!.avance_usd)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between rounded-2xl bg-gradient-to-r from-energy-500/15 to-fuel-500/10 px-4 py-4 ring-1 ring-energy-400/30">
                 <span className="font-semibold">Net estimé</span>
                 <span className="text-right">
@@ -168,10 +176,10 @@ export default function PompisteDashboard() {
                   <span className="block text-[11px] text-slate-500">≈ {fc(pay!.net_total_fc)}</span>
                 </span>
               </div>
-              {pay!.reste_fc > 0 && (
-                <p className="rounded-xl bg-amber-500/10 px-4 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">Reporté au mois suivant : <span className="font-bold tabular-nums">{fc(pay!.reste_fc)}</span></p>
+              {(pay!.reste_fc > 0 || pay!.reste_avance_fc > 0 || pay!.reste_avance_usd > 0) && (
+                <p className="rounded-xl bg-amber-500/10 px-4 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">Reporté au mois suivant : <span className="font-bold tabular-nums">{moneyPair(pay!.reste_fc + pay!.reste_avance_fc, pay!.reste_avance_usd)}</span></p>
               )}
-              <p className="text-xs text-slate-500">Le manquant est d'abord déduit de la part FC ; au-delà, le reste est converti et déduit de la part USD (taux {taux}). Ce qui dépasse le salaire est reporté au mois suivant.</p>
+              <p className="text-xs text-slate-500">Net = salaire − manquants − avances. Si une part (FC ou USD) ne suffit pas, le surplus est pris sur l'autre au taux du jour ({taux}). Ce qui dépasse le salaire est reporté au mois suivant.</p>
             </div>
           </Card>
 
@@ -184,12 +192,34 @@ export default function PompisteDashboard() {
                   <span className="font-semibold tabular-nums text-rose-400">− {fc(r.manquant)}</span>
                 </div>
               ))}
-              {monthReports.filter((r) => r.manquant > 0).length === 0 && (
+              {myOps.filter((o) => o.kind === 'manquant' && o.date.startsWith(period)).map((o) => (
+                <div key={o.id} className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-3 py-2 text-sm ring-1 ring-white/10">
+                  <span className="min-w-0 break-words">{shortDate(o.date)}{o.motif && ` · ${o.motif}`}</span>
+                  <span className="shrink-0 font-semibold tabular-nums text-rose-400">− {fc(o.amount)}</span>
+                </div>
+              ))}
+              {me.cumul_manquants_mois > 0 ? (
+                <p className="px-3 text-sm text-slate-400">Total à retenir : <span className="font-semibold tabular-nums text-rose-400">{fc(me.cumul_manquants_mois)}</span></p>
+              ) : monthReports.every((r) => r.manquant <= 0) && !myOps.some((o) => o.kind === 'manquant' && o.date.startsWith(period)) && (
                 <p className="rounded-xl bg-energy-500/10 px-3 py-3 text-sm text-energy-300">Aucun manquant ce mois-ci — bravo ! 🎉</p>
               )}
             </div>
           </Card>
         </div>
+
+        {myOps.some((o) => o.kind !== 'manquant') && (
+          <Card>
+            <SectionTitle icon={<HandCoins className="h-5 w-5" />} title="Mes avances et remboursements" />
+            <ul className="space-y-2">
+              {myOps.filter((o) => o.kind !== 'manquant').map((o) => (
+                <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-3 py-2 text-sm ring-1 ring-white/10">
+                  <span className="min-w-0"><span className={`chip ${STAFF_OP[o.kind].tone}`}>{STAFF_OP[o.kind].label}</span>{o.status !== 'accordee' && <span className="chip ml-1 bg-white/10 text-slate-300">{o.status === 'refusee' ? 'Refusée' : 'En attente'}</span>}<span className="mt-1 block break-words text-xs text-slate-400">{shortDate(o.date)}{o.motif && ` · ${o.motif}`}</span></span>
+                  <span className={`font-semibold tabular-nums ${o.status === 'refusee' ? 'text-slate-500 line-through' : ''}`}>{money(o.amount, o.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         {/* Historique des paies reçues */}
         <Card>
@@ -212,7 +242,7 @@ export default function PompisteDashboard() {
                       <td className="py-2 text-right tabular-nums">{p.temps_travail} {p.temps_unite}</td>
                       <td className="py-2 text-right tabular-nums text-energy-400">{fc(p.montant_paye_fc)}</td>
                       <td className="py-2 text-right tabular-nums text-fuel-300">{p.montant_paye_usd > 0 ? usd(p.montant_paye_usd) : '—'}</td>
-                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc > 0 ? fc(p.manquant_reporte_fc) : '—'}</td>
+                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc + p.avance_reportee_fc > 0 || p.avance_reportee_usd > 0 ? moneyPair(p.manquant_reporte_fc + p.avance_reportee_fc, p.avance_reportee_usd) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

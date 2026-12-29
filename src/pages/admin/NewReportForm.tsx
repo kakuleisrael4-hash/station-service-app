@@ -10,7 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { computeReport, validateDraft } from '@/lib/calc';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/reportDraft';
-import { lastClosingIndexByPump } from '@/lib/selectors';
+import { isPompiste, lastClosingIndexByPump } from '@/lib/selectors';
 import { BILLETS_FC, BALANCE_TOLERANCE, PUMPS, TRANSPORT_CATEGORY_NAME } from '@/constants';
 import { fc, usd, liters, todayISO, yesterdayISO, fullDate } from '@/lib/format';
 import type { Currency, DebtDraft, EcartDecision, Expense, FuelType, ReportDraft } from '@/types';
@@ -231,7 +231,7 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
               <label className="label">Pompiste *</label>
               <select className="field" value={f.pompiste_id} onChange={(e) => set('pompiste_id', e.target.value)}>
                 <option value="">— Sélectionner —</option>
-                {pompistes.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+                {pompistes.filter((p) => p.active && isPompiste(p)).map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
               </select>
             </div>
             <div>

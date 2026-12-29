@@ -1,7 +1,7 @@
 // =====================================================================
 //  Constantes métier de la station
 // =====================================================================
-import type { Cistern, ExpenseCategory, FuelType, LandingContent, Pump, Settings } from '@/types';
+import type { Cistern, ExpenseCategory, FuelType, LandingContent, Pump, Settings, StaffOpKind } from '@/types';
 
 export const STATION = {
   name: 'STATION KKC OIL',
@@ -148,3 +148,12 @@ export function autoScoreFromManquant(manquant: number): number {
   if (manquant < 10000) return 7;
   return 0;
 }
+
+// --------------------------- PERSONNEL -------------------------------
+export const POSTES = ['Pompiste', 'Policier / Garde', 'Agent de nettoyage', 'Caissier', 'Gérant', 'Mécanicien'];
+export const STAFF_OP: Record<StaffOpKind, { label: string; tone: string }> = {
+  avance: { label: 'Avance sur salaire', tone: 'bg-amber-500/15 text-amber-300' },
+  manquant: { label: 'Manquant', tone: 'bg-rose-500/15 text-rose-300' },
+  remb_avance: { label: "Remboursement d'avance", tone: 'bg-emerald-500/15 text-emerald-300' },
+  remb_manquant: { label: 'Remboursement de manquant', tone: 'bg-emerald-500/15 text-emerald-300' },
+};

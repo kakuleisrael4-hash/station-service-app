@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Fuel, GitBranch, Users, Tag, Save, Plus, Loader2, Shield, Database, Trash2, AlertTriangle, Moon, Sun, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { Card, SectionTitle, Modal } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
@@ -13,7 +14,7 @@ const ROLES: Role[] = ['admin', 'pompiste', 'viewer'];
 export default function SettingsPanel() {
   const { user } = useAuth();
   const {
-    settings, pumps, cisterns, pompistes, users, expenseCategories,
+    settings, pumps, cisterns, pompistes, users, expenseCategories, staffReady,
     updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateSalary, updateUserRole, addExpenseCategory,
     resetData,
   } = useData();
@@ -168,7 +169,14 @@ export default function SettingsPanel() {
         </div>
       </Card>
 
-      {/* FICHES EMPLOYÉS */}
+      {/* FICHES EMPLOYÉS : gérées dans la page Personnel. L'ancien bloc ne sert
+          que tant que migration_personnel.sql n'est pas passée. */}
+      {staffReady ? (
+        <Card>
+          <SectionTitle icon={<Users className="h-5 w-5" />} title="Fiches employés" subtitle="Comptes, salaires, photos, pièces d'identité et avances"
+            right={<Link to="/dashboard/personnel" className="btn-primary !px-3"><Users className="h-4 w-4" /> Ouvrir le Personnel</Link>} />
+        </Card>
+      ) : (
       <Card>
         <SectionTitle icon={<Users className="h-5 w-5" />} title="Fiches employés" subtitle="Ajouter, renommer, salaires de base, statut" />
         {/* Ajout d'un pompiste */}
@@ -191,6 +199,7 @@ export default function SettingsPanel() {
           {pompistes.map((p) => <EmployeeRow key={p.id} pompiste={p} onSavePatch={updatePompiste} onSaveSalary={(id, salary) => user && updateSalary(id, salary, user)} onDelete={() => { setDelErr(null); setDelTarget(p); }} />)}
         </div>
       </Card>
+      )}
 
       {/* RÔLES UTILISATEURS */}
       <Card>
@@ -226,8 +235,8 @@ export default function SettingsPanel() {
         <div className="mb-4 flex items-start gap-3 rounded-xl bg-rose-500/10 p-3 ring-1 ring-rose-500/30">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <div className="text-sm text-slate-200">
-            <p>Vide tout l'historique transactionnel : rapports, caisse &amp; dépenses, dettes, commandes fournisseurs, bureau de change, salaires versés, historique du capital, stock/mouvements, notifications, communiqués — et remet les citernes à 0L.</p>
-            <p className="mt-1 text-xs text-slate-400">Conservé : comptes, fiches pompistes, prix/réglages, catégories de dépenses, site vitrine.</p>
+            <p>Vide tout l'historique transactionnel : rapports, caisse &amp; dépenses, dettes, commandes fournisseurs, bureau de change, salaires versés, avances et manquants du personnel, historique du capital, stock/mouvements, notifications, communiqués — et remet les citernes à 0L.</p>
+            <p className="mt-1 text-xs text-slate-400">Conservé : comptes, fiches et documents du personnel, prix/réglages, catégories de dépenses, site vitrine.</p>
           </div>
         </div>
         {resetDone && (

@@ -184,9 +184,10 @@ export default function ViewerDashboard() {
 
           <Card>
             <SectionTitle icon={<Wallet className="h-5 w-5" />} title="Tableau de bord RH global" />
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard label="Masse salariale" value={fc(rh.masseSalariale)} />
               <StatCard label="Total manquants" value={fc(rh.totalManquants)} accent="text-rose-400" />
+              <StatCard label="Avances à retenir" value={fc(rh.totalAvances)} accent="text-amber-300" />
               <StatCard label="Net global à payer" value={fc(rh.netGlobal)} accent="text-energy-400" />
             </div>
           </Card>

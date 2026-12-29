@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AppUser, Attachment, LandingContent, OrderStatus, PompisteProfile, Pump, ReportDraft, Role, Settings } from '@/types';
-import { getDb, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StationData, type SupplierInput } from '@/lib/db';
+import { getDb, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StaffInput, type StaffOperationInput, type StationData, type SupplierInput } from '@/lib/db';
 import { useAuth } from './AuthContext';
 import { toast } from '@/components/Toaster';
 import { DEFAULT_LANDING, DEFAULT_SETTINGS } from '@/constants';
@@ -41,7 +41,11 @@ interface DataCtx extends StationData {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   updatePump: (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => Promise<void>;
   updateCisternCapacity: (cisternId: string, capacityL: number) => Promise<void>;
-  addPompiste: (input: NewPompisteInput) => Promise<void>;
+  addPompiste: (input: NewPompisteInput) => Promise<string>;
+  saveStaff: (id: string, input: StaffInput) => Promise<void>;
+  addStaffOperation: (input: StaffOperationInput) => Promise<void>;
+  decideStaffOperation: (id: string, accept: boolean) => Promise<void>;
+  deleteStaffOperation: (id: string) => Promise<void>;
   deletePompiste: (pompisteId: string) => Promise<void>;
   updatePompiste: (id: string, patch: Partial<PompisteProfile>) => Promise<void>;
   updateUserRole: (userId: string, role: Role) => Promise<void>;
@@ -74,6 +78,9 @@ const EMPTY: StationData = {
   notifications: [],
   salaryHistory: [],
   salaryPayments: [],
+  staffOperations: [],
+  staffDetails: [],
+  staffReady: true,
 };
 
 const Ctx = createContext<DataCtx | null>(null);
@@ -101,9 +108,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [db]);
 
   /** Exécute une écriture, signale son résultat, puis recharge l'état. */
-  const run = useCallback(async (job: () => Promise<unknown>, success?: string) => {
+  const run = useCallback(async <T,>(job: () => Promise<T>, success?: string): Promise<T> => {
+    let out: T;
     try {
-      await job();
+      out = await job();
     } catch (e) {
       const m = e instanceof Error ? e.message : '';
       toast('error', /failed to fetch|networkerror|load failed/i.test(m)
@@ -113,6 +121,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     if (success) toast('success', success);
     await refresh();
+    return out;
   }, [refresh]);
 
   // Rechargé à chaque changement de compte : rien d'un utilisateur ne reste en
@@ -186,7 +195,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(async (patch: Partial<Settings>) => { await run(() => db.updateSettings(patch), 'Réglages enregistrés.'); }, [db, run]);
   const updatePump = useCallback(async (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => { await run(() => db.updatePump(pumpId, patch)); }, [db, run]);
   const updateCisternCapacity = useCallback(async (cisternId: string, capacityL: number) => { await run(() => db.updateCisternCapacity(cisternId, capacityL)); }, [db, run]);
-  const addPompiste = useCallback(async (input: NewPompisteInput) => { await run(() => db.addPompiste(input), 'Compte créé.'); }, [db, run]);
+  const addPompiste = useCallback((input: NewPompisteInput) => run(() => db.addPompiste(input), 'Compte créé.'), [db, run]);
+  const saveStaff = useCallback(async (id: string, input: StaffInput) => { await run(() => db.saveStaff(id, input), 'Fiche enregistrée.'); }, [db, run]);
+  const addStaffOperation = useCallback(async (input: StaffOperationInput) => { await run(() => db.addStaffOperation(input), input.pending ? 'Demande enregistrée.' : 'Opération enregistrée.'); }, [db, run]);
+  const decideStaffOperation = useCallback(async (id: string, accept: boolean) => { await run(() => db.decideStaffOperation(id, accept), accept ? 'Avance accordée et sortie de la caisse.' : 'Demande refusée.'); }, [db, run]);
+  const deleteStaffOperation = useCallback(async (id: string) => { await run(() => db.deleteStaffOperation(id), 'Opération supprimée.'); }, [db, run]);
   const deletePompiste = useCallback(async (pompisteId: string) => { await run(() => db.deletePompiste(pompisteId), 'Compte supprimé.'); }, [db, run]);
   const updatePompiste = useCallback(async (id: string, patch: Partial<PompisteProfile>) => { await run(() => db.updatePompiste(id, patch)); }, [db, run]);
   const updateUserRole = useCallback(async (userId: string, role: Role) => { await run(() => db.updateUserRole(userId, role), 'Rôle modifié.'); }, [db, run]);
@@ -194,7 +207,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const uploadImage = useCallback((file: File) => db.uploadImage(file), [db]);
 
   return (
-    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, saveSupplier, deleteSupplier, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
+    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, saveSupplier, deleteSupplier, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, saveStaff, addStaffOperation, decideStaffOperation, deleteStaffOperation, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
       {children}
     </Ctx.Provider>
   );

@@ -31,6 +31,10 @@ import type {
   SalaryHistory,
   SalaryPayment,
   Settings,
+  StaffDetails,
+  StaffFileSlot,
+  StaffOperation,
+  StaffOpKind,
   StockLog,
   Supplier,
   SupplierOrder,
@@ -63,6 +67,9 @@ export interface StationData {
   notifications: Notification[];
   salaryHistory: SalaryHistory[];
   salaryPayments: SalaryPayment[];
+  staffOperations: StaffOperation[];
+  staffDetails: StaffDetails[]; // vide pour tout autre rôle que l'administrateur
+  staffReady: boolean; // false tant que migration_personnel.sql n'est pas passée
 }
 
 export interface NewExpenseInput {
@@ -110,6 +117,22 @@ export interface NewPompisteInput {
   base_salary_usd: number;
   email: string; // compte de connexion du pompiste
   password: string; // mot de passe initial
+}
+/** Fiche complète d'un employé. `files` : File = remplacer, null = retirer, absent = garder. */
+export interface StaffInput {
+  profile: Pick<PompisteProfile, 'display_name' | 'phone' | 'poste' | 'base_salary' | 'base_salary_usd' | 'active'>;
+  details: Omit<StaffDetails, 'staff_id' | StaffFileSlot>;
+  files: Partial<Record<StaffFileSlot, File | null>>;
+}
+export interface StaffOperationInput {
+  staff_id: string;
+  kind: StaffOpKind;
+  currency: Currency;
+  amount: number;
+  date: string;
+  motif: string;
+  pending: boolean; // avance demandée, pas encore remise
+  from_cash: boolean; // manquant : l'argent manque dans la caisse elle-même
 }
 export interface SalaryParts {
   base_salary: number;
@@ -203,7 +226,17 @@ export interface StationDB {
   updateSettings(patch: Partial<Settings>): Promise<void>;
   updatePump(pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>): Promise<void>;
   updateCisternCapacity(cisternId: string, capacityL: number): Promise<void>;
-  addPompiste(input: NewPompisteInput): Promise<void>;
+  /** Crée le compte de connexion + la fiche, et renvoie l'id de la fiche. */
+  addPompiste(input: NewPompisteInput): Promise<string>;
+  /** Crée ou modifie la fiche `id` (id choisi par l'appelant : recommencer ne crée pas de doublon). */
+  saveStaff(id: string, input: StaffInput): Promise<void>;
+  /** Avance, manquant ou remboursement : met à jour la caisse et ce que doit l'employé. */
+  addStaffOperation(input: StaffOperationInput): Promise<void>;
+  /** Accorde (l'argent sort de la caisse) ou refuse une demande d'avance. */
+  decideStaffOperation(id: string, accept: boolean): Promise<void>;
+  deleteStaffOperation(id: string): Promise<void>;
+  /** Liens temporaires vers les fichiers privés du personnel, par chemin. */
+  staffFileUrls(paths: string[]): Promise<Record<string, string>>;
   /** Suppression totale : fiche RH + compte Auth lié (rapports passés -> pompiste_id NULL). */
   deletePompiste(pompisteId: string): Promise<void>;
   updatePompiste(id: string, patch: Partial<PompisteProfile>): Promise<void>;

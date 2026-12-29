@@ -318,7 +318,7 @@ export async function exportPayslipPDF(pompiste: PompisteProfile, period: string
 
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text(`Employé : ${pompiste.display_name}`, MARGIN, HEADER_H + 10);
+  doc.text(`Employé : ${pompiste.display_name} (${pompiste.poste})`, MARGIN, HEADER_H + 10);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.text(`${pompiste.phone ? 'Tél : ' + pompiste.phone + '   ·   ' : ''}Taux du jour : ${taux.toLocaleString('fr-FR')} FC/$`, MARGIN, HEADER_H + 16);
@@ -330,17 +330,21 @@ export async function exportPayslipPDF(pompiste: PompisteProfile, period: string
     body: [
       ['Salaire de base', fc(b.base_fc), usd(b.base_usd)],
       ['Retenues (manquants)', `− ${fc(b.retenue_fc)}`, b.retenue_usd > 0 ? `− ${usd(b.retenue_usd)}` : '—'],
+      ...(b.avance_fc > 0 || b.avance_usd > 0 ? [['Avances déjà reçues', `− ${fc(b.avance_fc)}`, b.avance_usd > 0 ? `− ${usd(b.avance_usd)}` : '—']] : []),
       ['NET À PAYER', fc(b.net_fc), usd(b.net_usd)],
       ['NET CONSOLIDÉ (≈ FC)', fc(b.net_total_fc), ''],
       ...(b.reste_fc > 0 ? [['Manquant reporté au mois suivant', fc(b.reste_fc), '']] : []),
+      ...(b.reste_avance_fc > 0 || b.reste_avance_usd > 0 ? [['Avance reportée au mois suivant', fc(b.reste_avance_fc), b.reste_avance_usd > 0 ? usd(b.reste_avance_usd) : '—']] : []),
     ],
     pageBreak: 'avoid',
     headStyles: { fillColor: GREEN, textColor: DARK },
     styles: { ...baseTable().styles, fontSize: 11 },
     columnStyles: { 0: { cellWidth: 90 }, 1: { cellWidth: 50, halign: 'right' }, 2: { cellWidth: 42, halign: 'right' } },
     didParseCell: (d: any) => {
-      if (d.section === 'body' && (d.row.index === 1 || d.row.index === 4) && d.column.index > 0) d.cell.styles.textColor = [220, 38, 38];
-      if (d.section === 'body' && (d.row.index === 2 || d.row.index === 3)) { d.cell.styles.fontStyle = 'bold'; if (d.column.index > 0) d.cell.styles.textColor = GREEN; }
+      if (d.section !== 'body') return;
+      const label = String(d.row.raw[0]);
+      if (/^(Retenues|Avances|Manquant|Avance) /.test(label) && d.column.index > 0) d.cell.styles.textColor = [220, 38, 38];
+      if (label.startsWith('NET')) { d.cell.styles.fontStyle = 'bold'; if (d.column.index > 0) d.cell.styles.textColor = GREEN; }
     },
   });
 

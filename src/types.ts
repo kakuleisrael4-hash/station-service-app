@@ -37,8 +37,47 @@ export interface PompisteProfile {
   base_salary: number; // part du salaire en FC
   base_salary_usd: number; // part du salaire en USD
   cumul_manquants_mois: number; // toujours en FC
+  cumul_avances_fc: number; // avances versées, pas encore retenues ni remboursées
+  cumul_avances_usd: number;
+  poste: string; // Pompiste, Policier / Garde, Agent de nettoyage…
   current_period: string;
-  active: boolean;
+  active: boolean; // false = ne travaille plus à la station
+}
+
+/** Informations privées d'un employé : lisibles par l'administrateur seul. */
+export interface StaffDetails {
+  staff_id: string;
+  birth_date: string | null;
+  birth_place: string;
+  sex: '' | 'M' | 'F';
+  marital_status: string;
+  address: string;
+  id_type: string;
+  id_number: string;
+  hire_date: string | null;
+  emergency_name: string;
+  emergency_phone: string;
+  note: string;
+  photo_path: string | null; // chemins dans le dossier privé (pas des liens)
+  id_front_path: string | null;
+  id_back_path: string | null;
+  doc_path: string | null;
+}
+export type StaffFileSlot = 'photo_path' | 'id_front_path' | 'id_back_path' | 'doc_path';
+
+export type StaffOpKind = 'avance' | 'manquant' | 'remb_avance' | 'remb_manquant';
+export interface StaffOperation {
+  id: string;
+  staff_id: string | null; // null = fiche supprimée depuis
+  staff_name: string;
+  kind: StaffOpKind;
+  currency: Currency;
+  amount: number;
+  caisse: -1 | 0 | 1; // effet sur la caisse : sort, aucun, entre
+  date: string;
+  motif: string;
+  status: 'en_attente' | 'accordee' | 'refusee';
+  created_at: string;
 }
 
 export interface SalaryHistory {
@@ -66,6 +105,10 @@ export interface SalaryPayment {
   montant_paye_fc: number;
   montant_paye_usd: number;
   manquant_reporte_fc: number; // part du manquant dépassant le salaire, reportée au mois suivant
+  avance_retenue_fc: number; // avances soldées par cette paie
+  avance_retenue_usd: number;
+  avance_reportee_fc: number; // avances dépassant le salaire, reportées
+  avance_reportee_usd: number;
   valide_par?: string | null; // admin ayant validé
   created_at: string;
 }

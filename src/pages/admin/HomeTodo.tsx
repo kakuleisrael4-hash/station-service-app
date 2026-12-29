@@ -1,13 +1,13 @@
-import { CalendarCheck, CheckCircle2, ChevronRight, Droplets, HandCoins, Truck } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, ChevronRight, Droplets, HandCoins, Hourglass, Truck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Card } from '@/components/ui';
 import { useData } from '@/context/DataContext';
 import { debtRemaining, lowCisterns } from '@/lib/selectors';
-import { fc, liters, usd } from '@/lib/format';
+import { fc, liters, money, usd } from '@/lib/format';
 
 /** « À faire » : ce qui attend l'administrateur, avec un accès direct. */
 export default function HomeTodo({ onSelect }: { onSelect: (id: string) => void }) {
-  const { reports, cisterns, supplierOrders, debts, debtPayments } = useData();
+  const { reports, cisterns, supplierOrders, debts, debtPayments, staffOperations } = useData();
   const open = reports.filter((r) => r.status === 'valide' && !r.closed);
   const low = lowCisterns(cisterns);
   const orders = supplierOrders.filter((o) => o.status === 'en_cours');
@@ -17,6 +17,8 @@ export default function HomeTodo({ onSelect }: { onSelect: (id: string) => void 
 
   const items: { id: string; icon: ReactNode; tone: string; title: string; detail: string }[] = [];
   if (open.length) items.push({ id: 'cloture', icon: <CalendarCheck className="h-5 w-5" />, tone: 'bg-energy-500/15 text-energy-400', title: `${open.length} rapport${s(open.length)} à clôturer`, detail: `${fc(open.reduce((t, r) => t + r.total_encaisse, 0))} pas encore en caisse` });
+  const asks = staffOperations.filter((o) => o.status === 'en_attente');
+  if (asks.length) items.push({ id: 'personnel', icon: <Hourglass className="h-5 w-5" />, tone: 'bg-amber-500/15 text-amber-300', title: `${asks.length} demande${s(asks.length)} d'avance à traiter`, detail: asks.map((o) => `${o.staff_name} : ${money(o.amount, o.currency)}`).join(' · ') });
   if (low.length) items.push({ id: 'carburant', icon: <Droplets className="h-5 w-5" />, tone: 'bg-rose-500/15 text-rose-400', title: `${low.length} citerne${s(low.length)} presque vide${s(low.length)}`, detail: low.map((c) => `${c.name} : ${liters(c.current_l)}`).join(' · ') });
   if (orders.length) items.push({ id: 'commandes', icon: <Truck className="h-5 w-5" />, tone: 'bg-fuel-500/15 text-fuel-400', title: `${orders.length} commande${s(orders.length)} à recevoir`, detail: `${liters(orders.reduce((t, o) => t + o.volume_l, 0))} en attente de livraison` });
   if (owed.length) items.push({ id: 'dettes', icon: <HandCoins className="h-5 w-5" />, tone: 'bg-sky-500/15 text-sky-400', title: `${owed.length} dette${s(owed.length)} client${s(owed.length)} à récupérer`, detail: [owedIn('FC') > 0 && fc(owedIn('FC')), owedIn('USD') > 0 && usd(owedIn('USD'))].filter(Boolean).join(' + ') });

@@ -7,10 +7,10 @@
 // =====================================================================
 import type {
   AppUser, CapitalPoint, Cistern, LandingContent, Notification, PompisteProfile,
-  Report, Role, Settings,
+  Report, Role, Settings, StaffOperation,
 } from '@/types';
 import { computeReport, expenseFC } from './calc';
-import { computeCapital, findSupplier, manquantApresPaie } from './selectors';
+import { computeCapital, findSupplier, resteApresPaie } from './selectors';
 import { fileToDataUrl, fileToRawDataUrl } from './files';
 import { currentPeriod, monthLabel, todayISO } from './format';
 import { CISTERNS_DEF, DEFAULT_EXPENSE_CATEGORIES, DEFAULT_LANDING, DEFAULT_SETTINGS, PUMPS } from '@/constants';
@@ -42,7 +42,7 @@ function seed(): StationData {
   // Roster minimal : un pompiste relié au compte de connexion. L'admin ajoute
   // les autres dans Paramètres → Fiches employés (bouton « Ajouter un pompiste »).
   const pompistes: PompisteProfile[] = [
-    { id: pJean, user_id: jeanUserId, display_name: 'Pompiste 1', phone: '', photo_url: null, base_salary: 0, base_salary_usd: 0, cumul_manquants_mois: 0, current_period: currentPeriod(), active: true },
+    { id: pJean, user_id: jeanUserId, display_name: 'Pompiste 1', phone: '', photo_url: null, base_salary: 0, base_salary_usd: 0, cumul_manquants_mois: 0, cumul_avances_fc: 0, cumul_avances_usd: 0, poste: 'Pompiste', current_period: currentPeriod(), active: true },
   ];
 
   const pumps = PUMPS.map((p) => ({ ...p }));
@@ -59,7 +59,7 @@ function seed(): StationData {
     users, pompistes, reports: [], cisterns, pumps, fuelMovements: [],
     expenseCategories, expenses: [], debts: [], debtPayments: [], supplierOrders: [], suppliers: [],
     cashEntries: [], currencyExchanges: [], dailyClosings: [], capitalHistory: [], stockLogs: [], announcements: [], settings, landing,
-    notifications, salaryHistory: [], salaryPayments: [],
+    notifications, salaryHistory: [], salaryPayments: [], staffOperations: [], staffDetails: [], staffReady: true,
   };
 }
 
@@ -77,7 +77,11 @@ function load(): StationData {
     if (raw) {
       const parsed = JSON.parse(raw) as StationData;
       const complete = REQUIRED_KEYS.every((k) => parsed[k] != null);
-      if (complete) return { ...parsed, suppliers: parsed.suppliers ?? [] };
+      if (complete) return {
+        ...parsed, suppliers: parsed.suppliers ?? [], staffOperations: parsed.staffOperations ?? [], staffDetails: parsed.staffDetails ?? [], staffReady: true,
+        pompistes: parsed.pompistes.map((p) => ({ ...p, poste: p.poste ?? 'Pompiste', cumul_avances_fc: p.cumul_avances_fc ?? 0, cumul_avances_usd: p.cumul_avances_usd ?? 0 })),
+        salaryPayments: parsed.salaryPayments.map((p) => ({ ...p, avance_retenue_fc: p.avance_retenue_fc ?? 0, avance_retenue_usd: p.avance_retenue_usd ?? 0, avance_reportee_fc: p.avance_reportee_fc ?? 0, avance_reportee_usd: p.avance_reportee_usd ?? 0 })),
+      };
     }
   } catch { /* ignore */ }
   const fresh = seed();
@@ -118,12 +122,29 @@ function rollbackReportImpacts(r: Report) {
 /** Recalcule et upsert le point de capital du jour. */
 function snapshotCapital() {
   const buyPrices = { super: store.settings.essence_buy_price, gasoil: store.settings.gasoil_buy_price };
-  const b = computeCapital(store.reports, store.cisterns, store.expenses, store.debtPayments, store.supplierOrders, store.settings.taux_journalier, buyPrices, store.cashEntries, store.salaryPayments, store.currencyExchanges);
+  const b = computeCapital(store.reports, store.cisterns, store.expenses, store.debtPayments, store.supplierOrders, store.settings.taux_journalier, buyPrices, store.cashEntries, store.salaryPayments, store.currencyExchanges, store.staffOperations);
   const date = todayISO();
   const point: CapitalPoint = { date, ...b };
   const idx = store.capitalHistory.findIndex((p) => p.date === date);
   if (idx >= 0) store.capitalHistory[idx] = point;
   else store.capitalHistory = [...store.capitalHistory, point];
+}
+
+/** Effet d'une opération sur ce que doit l'employé (cf. staff_operation_effect en SQL). */
+function staffOperationEffect(op: StaffOperation, undo = false) {
+  const p = store.pompistes.find((x) => x.id === op.staff_id);
+  if (!p) throw new Error("Cet employé n'existe plus : l'opération est conservée pour que la caisse reste exacte.");
+  const col = op.kind === 'manquant' || op.kind === 'remb_manquant' ? 'cumul_manquants_mois' : op.currency === 'USD' ? 'cumul_avances_usd' : 'cumul_avances_fc';
+  const sign = (op.kind === 'avance' || op.kind === 'manquant' ? 1 : -1) * (undo ? -1 : 1);
+  const solde = Math.round((p[col] + sign * op.amount) * 100) / 100;
+  if (solde < 0) throw new Error(undo ? 'Suppression impossible : ce montant a déjà été retenu sur un salaire ou remboursé.' : `Le remboursement dépasse ce que doit ${p.display_name} (${p[col]} ${op.currency}).`);
+  p[col] = solde;
+  if (p.user_id && !undo) store.notifications = [{
+    id: uid(), user_id: p.user_id, type: op.kind === 'manquant' ? 'manquant' : 'info',
+    title: op.kind === 'avance' ? 'Avance sur salaire accordée' : op.kind === 'manquant' ? 'Manquant imputé' : 'Remboursement enregistré',
+    body: `${op.amount.toLocaleString('fr-FR')} ${op.currency}${op.kind === 'avance' || op.kind === 'manquant' ? ' : sera retenu sur votre salaire.' : '.'}${op.motif ? ` Motif : ${op.motif}.` : ''}`,
+    meta: { operation_id: op.id }, read: false, created_at: new Date().toISOString(),
+  }, ...store.notifications];
 }
 
 // --------------------------- IMPLÉMENTATION --------------------------
@@ -304,15 +325,17 @@ export const mockDb: StationDB = {
     const pp = store.pompistes.find((p) => p.id === input.pompiste_id);
     if (!pp) return;
     const paidFc = Math.round(input.montant_paye_fc * 100) / 100, paidUsd = Math.round(input.montant_paye_usd * 100) / 100;
-    // La part du manquant qui dépasse le salaire est reportée au mois suivant.
-    const reste = manquantApresPaie(pp, paidFc, paidUsd, store.settings.taux_journalier);
+    // Ce qui dépasse le salaire (manquants, avances) est reporté au mois suivant.
+    const du = resteApresPaie(pp, paidFc, paidUsd, store.settings.taux_journalier), reste = du.manquant;
     store.salaryPayments = [{
       id: uid(), pompiste_id: input.pompiste_id, mois_concerne: input.mois_concerne,
       date_paiement: input.date_paiement, temps_travail: input.temps_travail, temps_unite: input.temps_unite,
       montant_paye_fc: paidFc, montant_paye_usd: paidUsd, manquant_reporte_fc: reste,
+      avance_retenue_fc: Math.round((pp.cumul_avances_fc - du.avance_fc) * 100) / 100, avance_retenue_usd: Math.round((pp.cumul_avances_usd - du.avance_usd) * 100) / 100,
+      avance_reportee_fc: du.avance_fc, avance_reportee_usd: du.avance_usd,
       valide_par: paidBy.id, created_at: new Date().toISOString(),
     }, ...store.salaryPayments];
-    pp.cumul_manquants_mois = reste;
+    Object.assign(pp, { cumul_manquants_mois: reste, cumul_avances_fc: du.avance_fc, cumul_avances_usd: du.avance_usd });
     // Notification au pompiste.
     if (pp.user_id) {
       const label = monthLabel(input.mois_concerne);
@@ -579,28 +602,66 @@ export const mockDb: StationDB = {
     }
   },
   async addPompiste(input: NewPompisteInput) {
-    const email = (input.email || '').trim().toLowerCase();
     // Crée un vrai compte de connexion + sa fiche RH liée (équiv. de l'Edge Function en prod).
-    if (email) {
-      if (store.users.some((u) => u.email.toLowerCase() === email)) throw new Error('Cet e-mail est déjà utilisé.');
-      const userId = uid(), profileId = uid();
-      store.users = [...store.users, { id: userId, email, full_name: input.display_name, role: 'pompiste', pompiste_id: profileId }];
-      store.pompistes = [...store.pompistes, {
-        id: profileId, user_id: userId, display_name: input.display_name, phone: input.phone || null,
-        photo_url: null, base_salary: input.base_salary || 0, base_salary_usd: input.base_salary_usd || 0,
-        cumul_manquants_mois: 0, current_period: currentPeriod(), active: true,
-      }];
-      const pw = loadPw(); pw[userId] = input.password || DEMO_PASSWORD; savePw(pw);
+    const email = input.email.trim().toLowerCase();
+    if (store.users.some((u) => u.email.toLowerCase() === email)) throw new Error('Cet e-mail est déjà utilisé.');
+    const userId = uid(), profileId = uid();
+    store.users = [...store.users, { id: userId, email, full_name: input.display_name, role: 'pompiste', pompiste_id: profileId }];
+    store.pompistes = [...store.pompistes, {
+      id: profileId, user_id: userId, display_name: input.display_name, phone: input.phone || null,
+      photo_url: null, base_salary: input.base_salary || 0, base_salary_usd: input.base_salary_usd || 0,
+      cumul_manquants_mois: 0, cumul_avances_fc: 0, cumul_avances_usd: 0, poste: 'Pompiste', current_period: currentPeriod(), active: true,
+    }];
+    const pw = loadPw(); pw[userId] = input.password || DEMO_PASSWORD; savePw(pw);
+    emit();
+    return profileId;
+  },
+  async saveStaff(id, { profile, details, files }) {
+    const old = store.staffDetails.find((d) => d.staff_id === id);
+    const paths = { photo_path: old?.photo_path ?? null, id_front_path: old?.id_front_path ?? null, id_back_path: old?.id_back_path ?? null, doc_path: old?.doc_path ?? null };
+    for (const [slot, file] of Object.entries(files)) paths[slot as keyof typeof paths] = file ? await fileToDataUrl(file, { maxDim: 900 }) : null;
+    const p = store.pompistes.find((x) => x.id === id);
+    if (p) {
+      if (p.base_salary !== profile.base_salary || p.base_salary_usd !== profile.base_salary_usd) await mockDb.updateSalary(id, profile, { id: localStorage.getItem(SESSION_KEY) ?? '' } as AppUser);
+      Object.assign(p, profile);
     } else {
-      // Pas d'e-mail : simple fiche RH sans compte de connexion.
-      store.pompistes = [...store.pompistes, {
-        id: uid(), user_id: null, display_name: input.display_name, phone: input.phone || null,
-        photo_url: null, base_salary: input.base_salary || 0, base_salary_usd: input.base_salary_usd || 0,
-        cumul_manquants_mois: 0, current_period: currentPeriod(), active: true,
-      }];
+      store.pompistes = [...store.pompistes, { id, user_id: null, photo_url: null, cumul_manquants_mois: 0, cumul_avances_fc: 0, cumul_avances_usd: 0, current_period: currentPeriod(), ...profile }];
     }
+    store.staffDetails = [...store.staffDetails.filter((d) => d.staff_id !== id), { staff_id: id, ...details, ...paths }];
     emit();
   },
+  async addStaffOperation(i) {
+    const p = store.pompistes.find((x) => x.id === i.staff_id);
+    if (!p) throw new Error('Employé introuvable.');
+    const amount = Math.round(i.amount * 100) / 100;
+    if (!(amount > 0)) throw new Error('Indiquez un montant supérieur à 0.');
+    const op: StaffOperation = {
+      id: uid(), staff_id: p.id, staff_name: p.display_name, kind: i.kind, currency: i.currency, amount,
+      caisse: i.kind === 'avance' ? -1 : i.kind === 'manquant' ? (i.from_cash ? -1 : 0) : 1,
+      date: i.date, motif: i.motif, status: i.kind === 'avance' && i.pending ? 'en_attente' : 'accordee', created_at: new Date().toISOString(),
+    };
+    if (op.status === 'accordee') staffOperationEffect(op);
+    store.staffOperations = [op, ...store.staffOperations];
+    snapshotCapital();
+    emit();
+  },
+  async decideStaffOperation(id, accept) {
+    const op = store.staffOperations.find((o) => o.id === id && o.status === 'en_attente');
+    if (!op) throw new Error('Cette demande a déjà été traitée.');
+    if (accept) { staffOperationEffect(op); op.date = todayISO(); }
+    op.status = accept ? 'accordee' : 'refusee';
+    snapshotCapital();
+    emit();
+  },
+  async deleteStaffOperation(id) {
+    const op = store.staffOperations.find((o) => o.id === id);
+    if (!op) throw new Error('Opération introuvable.');
+    if (op.status === 'accordee') staffOperationEffect(op, true);
+    store.staffOperations = store.staffOperations.filter((o) => o.id !== id);
+    snapshotCapital();
+    emit();
+  },
+  async staffFileUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
   async deletePompiste(pompisteId) {
     const p = store.pompistes.find((x) => x.id === pompisteId);
     if (!p) return;
@@ -608,6 +669,8 @@ export const mockDb: StationDB = {
     store.reports = store.reports.map((r) => (r.pompiste_id === pompisteId ? { ...r, pompiste_id: null as any } : r));
     store.salaryHistory = store.salaryHistory.filter((h) => h.pompiste_id !== pompisteId);
     store.pompistes = store.pompistes.filter((x) => x.id !== pompisteId);
+    store.staffDetails = store.staffDetails.filter((x) => x.staff_id !== pompisteId);
+    store.staffOperations = store.staffOperations.map((o) => (o.staff_id === pompisteId ? { ...o, staff_id: null } : o));
     // Supprime le compte de connexion lié + son mot de passe.
     if (p.user_id) {
       store.users = store.users.filter((u) => u.id !== p.user_id);
@@ -674,8 +737,9 @@ export const mockDb: StationDB = {
     store.notifications = [];
     store.salaryPayments = [];
     store.salaryHistory = [];
+    store.staffOperations = [];
     store.cisterns = store.cisterns.map((c) => ({ ...c, current_l: 0, updated_at: now }));
-    store.pompistes = store.pompistes.map((p) => ({ ...p, cumul_manquants_mois: 0 }));
+    store.pompistes = store.pompistes.map((p) => ({ ...p, cumul_manquants_mois: 0, cumul_avances_fc: 0, cumul_avances_usd: 0 }));
     emit();
   },
 

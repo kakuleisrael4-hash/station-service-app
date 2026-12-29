@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
-import { Wallet, Plus, Tag, PieChart as PieIcon, Receipt, Loader2, DollarSign, Banknote, PlusCircle, Trash2, Truck, UserMinus } from 'lucide-react';
+import { Wallet, Plus, Tag, PieChart as PieIcon, Receipt, Loader2, DollarSign, Banknote, PlusCircle, Trash2, Truck, UserMinus, HandCoins } from 'lucide-react';
 import { Card, SectionTitle, StatCard, EmptyState } from '@/components/ui';
 import ExpensesTable from '@/components/ExpensesTable';
 import { useData } from '@/context/DataContext';
 import { toast } from '@/components/Toaster';
 import { computeCaisse, expensesByCategory, orderCashOut } from '@/lib/selectors';
-import { fc, usd, liters, shortDate, todayISO, currentPeriod } from '@/lib/format';
-import { FUEL_LABEL } from '@/constants';
+import { fc, usd, money, liters, shortDate, todayISO, currentPeriod } from '@/lib/format';
+import { FUEL_LABEL, STAFF_OP } from '@/constants';
 import type { Currency } from '@/types';
 
 export default function CaisseExpenses() {
-  const { reports, expenses, expenseCategories, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, pompistes, settings, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addExpenseCategory, deleteExpenseCategory } = useData();
+  const { reports, expenses, expenseCategories, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, staffOperations, pompistes, settings, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addExpenseCategory, deleteExpenseCategory } = useData();
   const taux = settings.taux_journalier;
-  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges);
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges, staffOperations);
   const period = currentPeriod();
   const monthExp = expenses.filter((e) => e.date.startsWith(period)).reduce((s, e) => s + e.amount_fc, 0);
   const byCat = expensesByCategory(expenses, expenseCategories);
@@ -137,6 +137,26 @@ export default function CaisseExpenses() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* AVANCES ET REMBOURSEMENTS DU PERSONNEL : déjà comptés dans computeCaisse. */}
+      {staffOperations.some((o) => o.status === 'accordee' && o.caisse !== 0) && (
+        <Card className="border-rose-400/20">
+          <SectionTitle icon={<HandCoins className="h-5 w-5" />} title="Caisse — Avances et remboursements du personnel" subtitle="Déjà comptés dans la caisse ci-dessus. Gestion dans la page Personnel." />
+          <div className="max-h-48 overflow-y-auto">
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-white/5">
+                {staffOperations.filter((o) => o.status === 'accordee' && o.caisse !== 0).slice(0, 20).map((o) => (
+                  <tr key={o.id}>
+                    <td className="py-2 text-slate-400">{shortDate(o.date)}</td>
+                    <td className="py-2 text-slate-300">{STAFF_OP[o.kind].label} : {o.staff_name}</td>
+                    <td className={`py-2 text-right font-semibold tabular-nums ${o.caisse < 0 ? 'text-rose-400' : 'text-energy-400'}`}>{o.caisse < 0 ? '−' : '+'} {money(o.amount, o.currency)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

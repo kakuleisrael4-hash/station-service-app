@@ -1,4 +1,4 @@
-import { Home, Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser } from 'lucide-react';
+import { Home, Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser, Users } from 'lucide-react';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import DashboardShell from '@/components/DashboardShell';
@@ -11,6 +11,7 @@ import CommandPalette, { type CommandEntry } from '@/components/CommandPalette';
 import { Card, SectionTitle, StatCard, Gauge, EmptyState, AnimatedNumber } from '@/components/ui';
 import HomeTodo from './HomeTodo';
 import NewReportForm from './NewReportForm';
+import Personnel from './Personnel';
 import SalaryManagement from './SalaryManagement';
 import CaisseExpenses from './CaisseExpenses';
 import Exchange from './Exchange';
@@ -29,7 +30,7 @@ import { useData } from '@/context/DataContext';
 import { computeCaisse, lowCisterns, stationRH } from '@/lib/selectors';
 import { fc, usd, liters, shortDate, currentPeriod } from '@/lib/format';
 
-const TABS = ['communique', 'rapport', 'historique', 'cloture', 'carburant', 'caisse', 'change', 'dettes', 'commandes', 'fournisseurs', 'capital', 'communiques', 'exports', 'site', 'salaires', 'parametres'] as const;
+const TABS = ['communique', 'rapport', 'historique', 'cloture', 'carburant', 'caisse', 'change', 'dettes', 'commandes', 'fournisseurs', 'capital', 'communiques', 'exports', 'site', 'personnel', 'salaires', 'parametres'] as const;
 const NAV_GROUPS: NavGroup[] = [
   {
     label: '📊 Tableau de bord',
@@ -57,7 +58,10 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: '👥 Ressources humaines',
-    items: [{ id: 'salaires', label: 'Salaires & Paie', icon: <Wallet className="h-4 w-4" /> }],
+    items: [
+      { id: 'personnel', label: 'Personnel', icon: <Users className="h-4 w-4" /> },
+      { id: 'salaires', label: 'Salaires & Paie', icon: <Wallet className="h-4 w-4" /> },
+    ],
   },
   {
     label: '⚙️ Configuration',
@@ -75,7 +79,9 @@ const COMMANDS: CommandEntry[] = [
   ...NAV_GROUPS.flatMap((g) => g.items.map((it) => ({ id: it.id, label: it.label, group: g.label, icon: it.icon }))),
   { id: 'caisse', label: 'Ajouter une dépense', group: '⚡ Action rapide', icon: <Receipt className="h-4 w-4" />, keywords: 'depense facture sortie argent' },
   { id: 'caisse', label: 'Approvisionner la caisse (apport)', group: '⚡ Action rapide', icon: <Wallet className="h-4 w-4" />, keywords: 'apport fonds injecter caisse' },
-  { id: 'salaires', label: 'Payer un pompiste', group: '⚡ Action rapide', icon: <Wallet className="h-4 w-4" />, keywords: 'paie salaire paiement rh' },
+  { id: 'salaires', label: 'Payer un employé', group: '⚡ Action rapide', icon: <Wallet className="h-4 w-4" />, keywords: 'paie salaire paiement rh pompiste' },
+  { id: 'personnel', label: 'Donner une avance sur salaire', group: '⚡ Action rapide', icon: <HandCoins className="h-4 w-4" />, keywords: 'avance manquant remboursement demande personnel' },
+  { id: 'personnel', label: 'Ajouter un employé', group: '⚡ Action rapide', icon: <Users className="h-4 w-4" />, keywords: 'travailleur policier garde nettoyage cleaner photo identite personnel' },
   { id: 'carburant', label: 'Aller au stock (citernes)', group: '⚡ Action rapide', icon: <Droplets className="h-4 w-4" />, keywords: 'stock cuve citerne carburant jauge' },
   { id: 'capital', label: 'Voir le capital', group: '⚡ Action rapide', icon: <Landmark className="h-4 w-4" />, keywords: 'capital patrimoine evolution courbe' },
   { id: 'change', label: 'Échanger USD ⇄ FC', group: '⚡ Action rapide', icon: <Repeat className="h-4 w-4" />, keywords: 'change devise conversion dollar franc taux' },
@@ -86,12 +92,13 @@ const COMMANDS: CommandEntry[] = [
 
 export default function AdminDashboard() {
   const [tab, setTab] = useTab(TABS);
-  const { reports, pompistes, cisterns, settings, expenses, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, deleteReport, landing, updateLanding } = useData();
-  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges);
+  const { reports, pompistes, cisterns, settings, expenses, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, staffOperations, deleteReport, landing, updateLanding } = useData();
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges, staffOperations);
   const waiting: Record<string, number> = {
     cloture: reports.filter((r) => r.status === 'valide' && !r.closed).length,
     carburant: lowCisterns(cisterns).length,
     commandes: supplierOrders.filter((o) => o.status === 'en_cours').length,
+    personnel: staffOperations.filter((o) => o.status === 'en_attente').length,
   };
   const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.map((it) => ({ ...it, badge: waiting[it.id] })) }));
 
@@ -219,6 +226,7 @@ export default function AdminDashboard() {
       {tab === 'communiques' && <Communiques />}
       {tab === 'exports' && <ExportCenter />}
       {tab === 'site' && <SiteEditor />}
+      {tab === 'personnel' && <Personnel />}
       {tab === 'salaires' && <SalaryManagement />}
       {tab === 'parametres' && <SettingsPanel />}
       </div>

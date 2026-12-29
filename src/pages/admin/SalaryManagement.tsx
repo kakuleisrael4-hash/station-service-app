@@ -4,7 +4,7 @@ import { Card, SectionTitle, Modal, StatCard } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { payroll, payrollOf, stationRH } from '@/lib/selectors';
-import { fc, usd, fullDate, shortDate, currentPeriod, monthLabel, recentPeriods, todayISO } from '@/lib/format';
+import { fc, usd, moneyPair, fullDate, shortDate, currentPeriod, monthLabel, recentPeriods, todayISO } from '@/lib/format';
 import { exportPayslipPDF } from '@/lib/pdf';
 import type { PompisteProfile, TempsUnite } from '@/types';
 
@@ -69,21 +69,23 @@ export default function SalaryManagement() {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Masse salariale (FC)" value={fc(rh.masseSalariale)} icon={<Wallet className="h-4 w-4" />} hint={`USD convertis au taux ${taux}`} />
         <StatCard label="Manquants en cours" value={fc(rh.totalManquants)} accent="text-rose-400" />
+        <StatCard label="Avances à retenir" value={fc(rh.totalAvances)} accent="text-amber-300" />
         <StatCard label="Net global à payer (FC)" value={fc(rh.netGlobal)} accent="text-energy-400" />
       </div>
 
       <Card>
-        <SectionTitle icon={<Wallet className="h-5 w-5" />} title="Gestion des salaires bi-devise" subtitle="Le manquant (FC) coupe d'abord le salaire FC, puis bascule en USD au taux du jour ; au-delà du salaire, le reste est reporté au mois suivant" />
+        <SectionTitle icon={<Wallet className="h-5 w-5" />} title="Gestion des salaires bi-devise" subtitle="Net = salaire − manquants − avances. Ce qui dépasse le salaire est reporté au mois suivant" />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                <th className="pb-3">Pompiste</th>
+                <th className="pb-3">Employé</th>
                 <th className="pb-3 text-right">Salaire de base</th>
                 <th className="pb-3 text-right">Manquants</th>
+                <th className="pb-3 text-right">Avances</th>
                 <th className="pb-3 text-right">Net à payer</th>
                 <th className="pb-3 text-right">Action</th>
               </tr>
@@ -91,13 +93,17 @@ export default function SalaryManagement() {
             <tbody className="divide-y divide-white/5">
               {rows.map(({ pompiste, b }) => (
                 <tr key={pompiste.id} className="hover:bg-white/[0.02]">
-                  <td className="py-3 font-semibold">{pompiste.display_name}</td>
+                  <td className="py-3 font-semibold">{pompiste.display_name}<span className="block text-xs font-normal text-slate-400">{pompiste.poste}</span></td>
                   <td className="py-3 text-right tabular-nums">
                     {fc(b.base_fc)}{b.base_usd > 0 && <span className="block text-xs text-fuel-300">+ {usd(b.base_usd)}</span>}
                   </td>
                   <td className="py-3 text-right tabular-nums text-rose-400">
                     − {fc(b.retenue_fc)}{b.retenue_usd > 0 && <span className="block text-xs">− {usd(b.retenue_usd)}</span>}
                     {b.reste_fc > 0 && <span className="block text-xs text-amber-300">+ {fc(b.reste_fc)} à reporter</span>}
+                  </td>
+                  <td className="py-3 text-right tabular-nums text-amber-300">
+                    {b.avance_fc > 0 || b.avance_usd > 0 ? `− ${moneyPair(b.avance_fc, b.avance_usd)}` : '—'}
+                    {(b.reste_avance_fc > 0 || b.reste_avance_usd > 0) && <span className="block text-xs">+ {moneyPair(b.reste_avance_fc, b.reste_avance_usd)} à reporter</span>}
                   </td>
                   <td className="py-3 text-right tabular-nums">
                     <span className="font-bold text-energy-400">{fc(b.net_fc)}</span>
@@ -125,7 +131,7 @@ export default function SalaryManagement() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                  <th className="pb-2">Pompiste</th><th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Montant FC</th><th className="pb-2 text-right">Montant USD</th><th className="pb-2 text-right">Reporté</th>
+                  <th className="pb-2">Employé</th><th className="pb-2">Période</th><th className="pb-2">Payé le</th><th className="pb-2 text-right">Temps</th><th className="pb-2 text-right">Montant FC</th><th className="pb-2 text-right">Montant USD</th><th className="pb-2 text-right">Avance retenue</th><th className="pb-2 text-right">Reporté</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
@@ -139,7 +145,8 @@ export default function SalaryManagement() {
                       <td className="py-2 text-right tabular-nums">{p.temps_travail} {p.temps_unite}</td>
                       <td className="py-2 text-right tabular-nums text-energy-400">{fc(p.montant_paye_fc)}</td>
                       <td className="py-2 text-right tabular-nums text-fuel-300">{p.montant_paye_usd > 0 ? usd(p.montant_paye_usd) : '—'}</td>
-                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc > 0 ? fc(p.manquant_reporte_fc) : '—'}</td>
+                      <td className="py-2 text-right tabular-nums text-amber-300">{p.avance_retenue_fc > 0 || p.avance_retenue_usd > 0 ? moneyPair(p.avance_retenue_fc, p.avance_retenue_usd) : '—'}</td>
+                      <td className="py-2 text-right tabular-nums text-rose-400">{p.manquant_reporte_fc + p.avance_reportee_fc > 0 || p.avance_reportee_usd > 0 ? moneyPair(p.manquant_reporte_fc + p.avance_reportee_fc, p.avance_reportee_usd) : '—'}</td>
                     </tr>
                   );
                 })}
@@ -157,7 +164,7 @@ export default function SalaryManagement() {
               const p = pompistes.find((x) => x.id === h.pompiste_id);
               return (
                 <li key={h.id} className="flex items-center justify-between rounded-xl bg-white/[0.03] px-3 py-2 ring-1 ring-white/10">
-                  <span className="font-medium">{p?.display_name ?? 'Pompiste'}</span>
+                  <span className="font-medium">{p?.display_name ?? 'Employé'}</span>
                   <span className="text-slate-400 tabular-nums text-xs">
                     {fc(h.old_salary)} / {usd(h.old_salary_usd ?? 0)} → <span className="text-energy-400">{fc(h.new_salary)} / {usd(h.new_salary_usd ?? 0)}</span>
                   </span>
@@ -219,6 +226,7 @@ export default function SalaryManagement() {
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Récapitulatif (Net à payer)</p>
               <div className="flex items-center justify-between text-sm"><span className="text-slate-400">Salaire de base</span><span className="tabular-nums">{fc(payInfo.base_fc)}{payInfo.base_usd > 0 && ` + ${usd(payInfo.base_usd)}`}</span></div>
               <div className="flex items-center justify-between text-sm"><span className="text-rose-300">− Cumul manquants</span><span className="tabular-nums text-rose-400">− {fc(payInfo.retenue_fc)}{payInfo.retenue_usd > 0 && ` / − ${usd(payInfo.retenue_usd)}`}</span></div>
+              {(payInfo.avance_fc > 0 || payInfo.avance_usd > 0) && <div className="flex items-center justify-between text-sm"><span className="text-amber-300">− Avances déjà reçues</span><span className="tabular-nums text-amber-300">− {moneyPair(payInfo.avance_fc, payInfo.avance_usd)}</span></div>}
               <div className="my-2 border-t border-white/10" />
               <div className="flex items-end justify-between">
                 <span className="font-semibold text-energy-300">= Net à payer</span>
@@ -228,9 +236,9 @@ export default function SalaryManagement() {
                 </span>
               </div>
             </div>
-            {payInfo.reste_fc > 0 && (
+            {(payInfo.reste_fc > 0 || payInfo.reste_avance_fc > 0 || payInfo.reste_avance_usd > 0) && (
               <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200 ring-1 ring-amber-400/30">
-                Le manquant dépasse le salaire : <span className="font-bold">{fc(payInfo.reste_fc)}</span> seront reportés au mois suivant.
+                Il doit plus que son salaire : <span className="font-bold">{moneyPair(payInfo.reste_fc + payInfo.reste_avance_fc, payInfo.reste_avance_usd)}</span> seront reportés au mois suivant.
               </p>
             )}
             {alreadyPaid.length > 0 && (
@@ -238,7 +246,7 @@ export default function SalaryManagement() {
                 Déjà payé pour {monthLabel(payPeriod)} le {fullDate(alreadyPaid[0].date_paiement)} : vérifiez avant de continuer.
               </p>
             )}
-            <p className="text-xs text-slate-500">À la validation : le manquant retenu est soldé (l'excédent éventuel est reporté), le montant est décaissé de la caisse, et le pompiste est notifié.</p>
+            <p className="text-xs text-slate-500">À la validation : les manquants et avances retenus sont soldés (le surplus éventuel est reporté), le net sort de la caisse, et l'employé est prévenu s'il a un compte.</p>
 
             <button onClick={confirmPay} disabled={payBusy} className="btn w-full !py-3 bg-energy-500 text-base font-bold text-night-950 hover:bg-energy-400 shadow-glow">
               {payBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <BadgeCheck className="h-5 w-5" />} ENREGISTRER LE PAIEMENT
