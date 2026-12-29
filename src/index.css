@@ -172,6 +172,18 @@ body {
     background-color: rgba(15, 23, 42, 0.035);
   }
 
+  /* Colonnes voisines (droite puis gauche) : jamais collées l'une à l'autre */
+  @media (min-width: 768px) {
+    .card table :is(th, td).text-right:has(+ :not(.text-right)) { padding-right: 1rem; }
+  }
+  /* La zone de clic élargie des icônes ne doit pas dépasser du tableau */
+  @media (min-width: 768px) {
+    .card table td:last-child button[class*='-m-'] { margin-right: 0; }
+  }
+
+  /* Menu latéral : défilement discret */
+  .nav-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--color-slate-600) / 0.5) transparent; }
+
   /* Puce de filtre cliquable (remplace les menus déroulants) */
   .chip-filter {
     @apply inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer
@@ -235,7 +247,7 @@ body {
     color: #1e293b;
   }
   [data-theme='light'] .chip-filter-on {
-    @apply text-energy-600;
+    color: #c2410c;
   }
   [data-theme='light'] .quick-action:hover {
     box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.25), 0 0 20px rgba(249, 115, 22, 0.15),
@@ -269,6 +281,19 @@ body {
 [data-theme='light'] [class*='text-night-950'] {
   color: #1e293b;
 }
+
+/* Mode Clair : les teintes claires (300/400) prévues pour un fond sombre
+   étaient illisibles sur blanc. Équivalents foncés, contraste >= 4,5:1. */
+[data-theme='light'] :is(.text-energy-200, .text-energy-300, .text-energy-400) { color: #c2410c; }
+[data-theme='light'] :is(.text-fuel-300, .text-fuel-400, .text-amber-200, .text-amber-300) { color: #a34a07; }
+[data-theme='light'] :is(.text-rose-200, .text-rose-300, .text-rose-400) { color: #be123c; }
+[data-theme='light'] :is(.text-sky-300, .text-sky-400) { color: #0369a1; }
+[data-theme='light'] :is(.text-emerald-300, .text-emerald-400) { color: #047857; }
+/* night-950 devient presque blanc en Mode Clair : texte foncé sur les fonds colorés. */
+[data-theme='light'] :is(.btn-primary, .text-night-950) { color: #0f172a; }
+/* Étiquettes de catégorie (couleur choisie par l'utilisateur) et légendes des graphiques. */
+[data-theme='light'] :is(.chip[style], .cat-name) { filter: brightness(0.6) saturate(1.3); }
+[data-theme='light'] .recharts-legend-item-text { color: #475569 !important; }
 
 /* =====================================================================
    MOBILE-FIRST « APPLICATION NATIVE » (téléphone / tablette < lg)

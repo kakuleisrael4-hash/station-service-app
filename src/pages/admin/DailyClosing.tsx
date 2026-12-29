@@ -53,7 +53,7 @@ export default function DailyClosing() {
   async function close() {
     if (!selected.length) return;
     setBusy(true);
-    try { await closeDay([...sel]); setSel(new Set()); } finally { setBusy(false); }
+    try { await closeDay(selected.map((r) => r.id)); setSel(new Set()); } finally { setBusy(false); }
   }
 
   return (
@@ -64,11 +64,12 @@ export default function DailyClosing() {
           <EmptyState>Aucun rapport en attente de clôture. Enregistrez d'abord des rapports.</EmptyState>
         ) : (
           <>
+            <button onClick={toggleAll} className="btn-ghost mb-3 w-full md:hidden">{allSelected ? 'Tout désélectionner' : `Tout sélectionner (${open.length})`}</button>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                    <th className="pb-2 pr-2"><input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-energy-500" /></th>
+                    <th className="pb-2 pr-2"><span className="sr-only">Choisir</span><input type="checkbox" aria-label="Tout sélectionner" checked={allSelected} onChange={toggleAll} className="h-4 w-4 accent-energy-500" /></th>
                     <th className="pb-2">Date</th><th className="pb-2">Pompiste</th>
                     <th className="pb-2 text-right">Volume</th><th className="pb-2 text-right">Encaissé</th><th className="pb-2 text-right">Bénéfice</th>
                   </tr>
@@ -78,8 +79,8 @@ export default function DailyClosing() {
                     const p = pompistes.find((x) => x.id === r.pompiste_id);
                     const on = sel.has(r.id);
                     return (
-                      <tr key={r.id} onClick={() => toggle(r.id)} className={`cursor-pointer ${on ? 'bg-energy-500/[0.06]' : 'hover:bg-white/[0.02]'}`}>
-                        <td className="py-2 pr-2"><input type="checkbox" checked={on} onChange={() => toggle(r.id)} className="h-4 w-4 accent-energy-500" /></td>
+                      <tr key={r.id} onClick={() => toggle(r.id)} className={`cursor-pointer ${on ? 'bg-energy-500/[0.06] max-md:ring-2 max-md:ring-energy-400/70' : 'hover:bg-white/[0.02]'}`}>
+                        <td className="py-2 pr-2"><input type="checkbox" aria-label={`Choisir le rapport de ${p?.display_name ?? '—'} du ${shortDate(r.report_date)}`} checked={on} onClick={(e) => e.stopPropagation()} onChange={() => toggle(r.id)} className="h-4 w-4 accent-energy-500" /></td>
                         <td className="py-2">{shortDate(r.report_date)}</td>
                         <td className="py-2 font-medium">{p?.display_name ?? '—'}</td>
                         <td className="py-2 text-right tabular-nums">{liters(r.essence_litrage + r.gasoil_litrage)}</td>

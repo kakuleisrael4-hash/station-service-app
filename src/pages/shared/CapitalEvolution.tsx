@@ -150,9 +150,9 @@ export default function CapitalEvolution() {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-3">
       <dt className="text-slate-400">{label}</dt>
-      <dd className="font-semibold tabular-nums text-slate-200">{value}</dd>
+      <dd className="font-semibold whitespace-nowrap tabular-nums text-slate-200">{value}</dd>
     </div>
   );
 }

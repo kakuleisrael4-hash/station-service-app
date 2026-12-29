@@ -256,6 +256,9 @@ export function computeCaisse(
   return { fc, usd, total_fc: fc + usd * taux };
 }
 
+/** Citernes sous le seuil d'alerte (15 % de leur capacité). */
+export const lowCisterns = (cisterns: Cistern[]) => cisterns.filter((c) => c.capacity_l > 0 && c.current_l < c.capacity_l * 0.15);
+
 /** Valeur du stock carburant = Σ (litres restants × prix d'ACHAT/coût), PAS
  *  le prix de vente — sinon le Capital compterait la marge non réalisée
  *  (bénéfice potentiel sur du carburant pas encore vendu) comme de l'argent

@@ -3,12 +3,13 @@ import { motion } from 'framer-motion';
 import {
   Fuel, Droplets, Plus, Trash2, Banknote, DollarSign, AlertTriangle, CheckCircle2,
   Save, Calculator, Star as StarIcon, MessageSquare, Loader2, GaugeCircle, ShieldCheck, UserMinus,
-  HandCoins, Undo2,
+  HandCoins, Undo2, RotateCcw,
 } from 'lucide-react';
 import { Card, SectionTitle, StarRating, FloatingAlert } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { computeReport, validateDraft } from '@/lib/calc';
+import { clearDraft, loadDraft, saveDraft } from '@/lib/reportDraft';
 import { lastClosingIndexByPump } from '@/lib/selectors';
 import { BILLETS_FC, BALANCE_TOLERANCE, PUMPS, TRANSPORT_CATEGORY_NAME } from '@/constants';
 import { fc, usd, liters, todayISO, yesterdayISO, fullDate } from '@/lib/format';
@@ -49,11 +50,19 @@ export default function NewReportForm() {
 function ReportForm({ onSaved }: { onSaved: () => void }) {
   const { user } = useAuth();
   const { pompistes, expenseCategories, pumps, cisterns, settings, reports, createReport } = useData();
-  const [f, setF] = useState<FormState>(() => ({ ...blank(), taux_journalier: String(settings.taux_journalier) }));
+  const userId = user?.id ?? '';
+  const [saved] = useState(() => loadDraft<FormState>(userId));
+  const [f, setF] = useState<FormState>(() => {
+    const taux = String(settings.taux_journalier);
+    if (!saved) return { ...blank(), taux_journalier: taux };
+    // Index d'ouverture et taux laissés tels que proposés : reprendre les valeurs à jour.
+    const kept = Object.fromEntries(Object.entries(saved.form.pumps).map(([id, p]) => [id, p.open === String(saved.openings[id] ?? '') ? { ...p, open: '' } : p]));
+    return { ...blank(), ...saved.form, pumps: kept, taux_journalier: saved.form.taux_journalier === String(saved.taux) ? taux : saved.form.taux_journalier };
+  });
 
   // Suggestion : index d'ouverture = dernière fermeture de chaque pompe (modifiable).
   const openings = useMemo(() => lastClosingIndexByPump(reports), [reports]);
-  const [stars, setStars] = useState<number | null>(null);
+  const [stars, setStars] = useState<number | null>(saved?.stars ?? null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const saving = useRef(false);
@@ -91,6 +100,19 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
       return { ...p, expenses: [row, ...p.expenses] };
     });
   }, [f.pompiste_id, expenseCategories, pompistes]);
+
+  // Brouillon : gardé à chaque frappe, effacé une fois le rapport enregistré.
+  const started = !!(f.pompiste_id || f.manquant || f.total_usd || f.admin_comment || stars || f.debts.length || f.expenses.length
+    || Object.values(f.billetage).some(Boolean) || Object.values(f.pumps).some((p) => p.close || p.rc));
+  useEffect(() => {
+    if (done || !started) clearDraft();
+    else saveDraft({ user: userId, form: f, stars, openings, taux: settings.taux_journalier });
+  }, [f, stars, done, started, userId, openings, settings.taux_journalier]);
+  function restart() {
+    if (!window.confirm('Effacer cette saisie et recommencer un rapport vide ?')) return;
+    clearDraft();
+    onSaved();
+  }
 
   const draft: ReportDraft = useMemo(() => ({
     pompiste_id: f.pompiste_id,
@@ -196,6 +218,12 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
     <div className="grid gap-5 lg:grid-cols-3">
       {/* ===================== SAISIE ===================== */}
       <div className="space-y-5 lg:col-span-2">
+        {saved && !done && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sky-500/10 px-4 py-3 text-sm text-sky-300 ring-1 ring-sky-400/30">
+            <span>Votre saisie en cours a été retrouvée. Vérifiez-la avant d'enregistrer.</span>
+            <button onClick={restart} className="btn-ghost !py-1.5 !px-3"><RotateCcw className="h-4 w-4" /> Recommencer</button>
+          </div>
+        )}
         <Card>
           <SectionTitle icon={<Calculator className="h-5 w-5" />} title="Nouveau Rapport" subtitle="Saisie par pompe — calculs temps réel & décrément automatique des citernes" />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -207,15 +235,15 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
               </select>
             </div>
             <div>
-              <label className="label">Date du rapport * <span className="font-normal text-slate-500">(saisie décalée possible)</span></label>
-              <div className="flex gap-2">
-                <input type="date" className="field flex-1" value={f.report_date} max={todayISO()} onChange={(e) => set('report_date', e.target.value)} required />
-                <button type="button" onClick={() => set('report_date', todayISO())}
-                  className={`btn-ghost !px-3 whitespace-nowrap ${f.report_date === todayISO() ? 'bg-energy-500/15 text-energy-300' : ''}`}>Aujourd'hui</button>
-                <button type="button" onClick={() => set('report_date', yesterdayISO())}
-                  className={`btn-ghost !px-3 whitespace-nowrap ${f.report_date === yesterdayISO() ? 'bg-energy-500/15 text-energy-300' : ''}`}>Hier</button>
+              <label className="label">Date du rapport *</label>
+              <input type="date" className="field" value={f.report_date} max={todayISO()} onChange={(e) => set('report_date', e.target.value)} required />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {([["Aujourd'hui", todayISO()], ['Hier', yesterdayISO()]] as const).map(([nom, jour]) => (
+                  <button key={nom} type="button" onClick={() => set('report_date', jour)} aria-pressed={f.report_date === jour}
+                    className={`chip-filter ${f.report_date === jour ? 'chip-filter-on' : ''}`}>{nom}</button>
+                ))}
+                {f.report_date && <span className="text-xs capitalize text-slate-500">{fullDate(f.report_date)}</span>}
               </div>
-              {f.report_date && <p className="mt-1 text-xs capitalize text-slate-500">{fullDate(f.report_date)}</p>}
             </div>
           </div>
           {duplicateCount > 0 && (
@@ -252,18 +280,19 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
-                    <label className="label">Index ouv. <span className="text-slate-500">(modifiable)</span></label>
+                    <label className="label">Ouverture</label>
                     <input type="number" className="field !py-2" placeholder="0" value={open} onChange={(e) => setPump(pump.id, 'open', e.target.value)} title="Suggéré depuis la dernière fermeture — librement modifiable" />
                   </div>
                   <div>
-                    <label className="label">Index ferm.</label>
+                    <label className="label">Fermeture</label>
                     <input type="number" className={`field !py-2 ${invalid ? 'border-rose-500/60 ring-1 ring-rose-500/30' : ''}`} placeholder="0" value={close} onChange={(e) => setPump(pump.id, 'close', e.target.value)} />
                     {invalid && <p className="mt-1 text-xs text-rose-400">Ne peut pas être &lt; {toNum(open).toLocaleString('fr-FR')}.</p>}
                   </div>
                 </div>
                 <div className="mt-2">
-                  <label className="label flex items-center gap-1"><Undo2 className="h-3 w-3" /> Retour citerne (RC) <span className="text-slate-500">— carburant sorti puis restitué</span></label>
+                  <label className="label flex items-center gap-1"><Undo2 className="h-3 w-3" /> Retour citerne (RC)</label>
                   <input type="number" min={0} className="field !py-2" placeholder="0 L" value={f.pumps[pump.id]?.rc ?? ''} onChange={(e) => setPump(pump.id, 'rc', e.target.value)} title="Litres sortis à la pompe mais renvoyés dans la citerne (client s'est désisté) — déduits de la vente, rajoutés au stock" />
+                  <p className="mt-1 text-[11px] text-slate-500">Carburant sorti puis remis en citerne</p>
                 </div>
                 <div className="mt-2 flex items-center justify-between rounded-lg bg-white/[0.03] px-3 py-1.5 text-sm ring-1 ring-white/10">
                   <span className="text-slate-400">Montant {reading.rc_liters > 0 && <span className="text-sky-400">(net RC −{liters(reading.rc_liters)})</span>}</span>
@@ -338,10 +367,10 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
               const qty = toNum(f.billetage[String(coupure)] ?? '');
               return (
                 <div key={coupure} className="flex items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-2 ring-1 ring-white/10">
-                  <span className="w-20 shrink-0 text-sm font-semibold tabular-nums text-slate-300">{coupure.toLocaleString('fr-FR')}</span>
+                  <span className="w-14 shrink-0 text-sm font-semibold tabular-nums text-slate-300">{coupure.toLocaleString('fr-FR')}</span>
                   <span className="text-slate-500">×</span>
-                  <input type="number" min={0} className="field !py-1.5 w-20" placeholder="0" value={f.billetage[String(coupure)] ?? ''} onChange={(e) => set('billetage', { ...f.billetage, [String(coupure)]: e.target.value })} />
-                  <span className="ml-auto text-sm font-semibold tabular-nums text-slate-400">{fc(qty * coupure)}</span>
+                  <input type="number" min={0} className="field !w-20 min-w-14 !py-1.5" placeholder="0" value={f.billetage[String(coupure)] ?? ''} onChange={(e) => set('billetage', { ...f.billetage, [String(coupure)]: e.target.value })} />
+                  <span className="ml-auto whitespace-nowrap text-sm font-semibold tabular-nums text-slate-400">{fc(qty * coupure)}</span>
                 </div>
               );
             })}
@@ -366,9 +395,9 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
               <Line label="− Dettes (crédit clients)" value={fc(c.total_dettes)} />
               <Line label="− Manquant" value={fc(draft.manquant)} danger />
               <div className="my-2 border-t border-white/10" />
-              <div className="flex items-end justify-between">
+              <div className="flex flex-wrap items-end justify-between gap-x-2">
                 <span className="text-slate-300">TOTAL À REMETTRE <span className="text-xs text-slate-500">(Y)</span></span>
-                <span className="text-2xl font-black tabular-nums text-energy-400">{fc(c.total_a_remettre)}</span>
+                <span className="whitespace-nowrap text-2xl font-black tabular-nums text-energy-400">{fc(c.total_a_remettre)}</span>
               </div>
               <div className="mt-1 flex items-center justify-between rounded-lg bg-energy-500/10 px-3 py-1.5">
                 <span className="text-xs text-energy-300">Bénéfice généré (marge)</span>
@@ -451,9 +480,9 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
 
 function Line({ label, value, sub, danger }: { label: string; value: string; sub?: string; danger?: boolean }) {
   return (
-    <div className="flex items-center justify-between">
-      <span className="text-slate-400">{label}{sub && <span className="ml-2 text-xs text-slate-600">{sub}</span>}</span>
-      <span className={`font-semibold tabular-nums ${danger ? 'text-rose-400' : ''}`}>{value}</span>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-slate-400">{label}{sub && <span className="ml-2 text-xs text-slate-500">{sub}</span>}</span>
+      <span className={`whitespace-nowrap font-semibold tabular-nums ${danger ? 'text-rose-400' : ''}`}>{value}</span>
     </div>
   );
 }

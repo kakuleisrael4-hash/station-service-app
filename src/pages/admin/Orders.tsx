@@ -113,7 +113,7 @@ export default function Orders() {
             </select>
             <p className="mt-1 text-[11px] text-slate-500">{form.fuel === 'gasoil' ? 'Gasoil → Citerne Gasoil (imposée)' : 'Super → choisissez Super 1 ou Super 2'}</p>
           </div>
-          <input type="date" className="field" value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} />
+          <input type="date" className="field self-start" value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} />
           <input type="number" className="field" placeholder="Volume (litres)" value={form.volume_l} onChange={(e) => setForm({ ...form, volume_l: e.target.value })} />
           <input type="number" className="field" placeholder="Prix d'achat total (FC)" value={form.purchase_price} onChange={(e) => setForm({ ...form, purchase_price: e.target.value })} />
         </div>

@@ -10,6 +10,9 @@ export interface CommandEntry {
   keywords?: string; // termes de recherche additionnels
 }
 
+/** Ouvre la recherche depuis n'importe quel bouton (en-tête, feuille « Plus »). */
+export const openSearch = () => window.dispatchEvent(new Event('kkcoil:search'));
+
 interface Props {
   entries: CommandEntry[];
   onSelect: (id: string) => void;
@@ -28,6 +31,7 @@ export default function CommandPalette({ entries, onSelect }: Props) {
   const [q, setQ] = useState('');
   const [idx, setIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -40,10 +44,13 @@ export default function CommandPalette({ entries, onSelect }: Props) {
         setOpen(false);
       }
     };
+    const onOpen = () => { setQ(''); setIdx(0); setOpen(true); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('kkcoil:search', onOpen);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('kkcoil:search', onOpen); };
   }, []);
 
+  useEffect(() => { listRef.current?.children[idx]?.scrollIntoView({ block: 'nearest' }); }, [idx]);
   useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 30); }, [open]);
 
   const results = useMemo(() => {
@@ -64,19 +71,19 @@ export default function CommandPalette({ entries, onSelect }: Props) {
 
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-night-950/80 p-4 pt-[12vh] backdrop-blur-sm" onClick={() => setOpen(false)}>
-      <motion.div initial={{ scale: 0.96, opacity: 0, y: -8 }} animate={{ scale: 1, opacity: 1, y: 0 }} transition={{ duration: 0.15 }}
+      <motion.div role="dialog" aria-modal="true" aria-label="Rechercher" initial={{ scale: 0.96, opacity: 0, y: -8 }} animate={{ scale: 1, opacity: 1, y: 0 }} transition={{ duration: 0.15 }}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-night-900 shadow-2xl shadow-glow-soft backdrop-blur-xl">
         <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
           <Search className="h-5 w-5 text-energy-400" />
           <input ref={inputRef} value={q} onKeyDown={onInputKey}
             onChange={(e) => { setQ(e.target.value); setIdx(0); }}
-            className="flex-1 bg-transparent text-base text-slate-100 outline-none placeholder:text-slate-500"
-            placeholder="Aller à… (stock, paie, dépense, capital…)" />
-          <kbd className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] text-slate-500 ring-1 ring-white/10">Échap</kbd>
+            aria-label="Rechercher une section ou une action" className="min-w-0 flex-1 !shadow-none !outline-none !ring-0 bg-transparent text-base text-slate-100 outline-none placeholder:text-slate-500"
+            placeholder="Stock, paie, dépense…" />
+          <kbd className="hidden rounded-md lg:block bg-white/5 px-2 py-0.5 text-[10px] text-slate-500 ring-1 ring-white/10">Échap</kbd>
         </div>
-        <div className="max-h-[46vh] overflow-y-auto p-2">
-          {results.length === 0 && <p className="px-3 py-6 text-center text-sm text-slate-500">Aucun module ne correspond.</p>}
+        <div ref={listRef} className="max-h-[46vh] overflow-y-auto p-2">
+          {results.length === 0 && <p className="px-3 py-6 text-center text-sm text-slate-500">Aucun résultat.</p>}
           {results.map((e, i) => (
             <button key={`${e.id}-${e.label}`} onClick={() => pick(e.id)} onMouseEnter={() => setIdx(i)}
               className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
@@ -84,12 +91,12 @@ export default function CommandPalette({ entries, onSelect }: Props) {
               }`}>
               <span className="text-slate-500">{e.icon}</span>
               <span className="flex-1 font-medium">{e.label}</span>
-              <span className="text-[11px] text-slate-600">{e.group}</span>
+              <span className="hidden text-[11px] text-slate-500 sm:inline">{e.group}</span>
               {i === idx && <CornerDownLeft className="h-3.5 w-3.5 text-energy-400" />}
             </button>
           ))}
         </div>
-        <div className="border-t border-white/10 px-4 py-2 text-[11px] text-slate-600">↑↓ naviguer · ⏎ ouvrir · Ctrl+K fermer</div>
+        <div className="hidden border-t border-white/10 px-4 py-2 text-[11px] text-slate-500 lg:block">↑↓ naviguer · ⏎ ouvrir · Ctrl+K fermer</div>
       </motion.div>
     </div>
   );

@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser } from 'lucide-react';
+import { Home, Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser } from 'lucide-react';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import DashboardShell from '@/components/DashboardShell';
@@ -7,9 +6,10 @@ import ChampionsPodium from '@/components/ChampionsPodium';
 import AnnouncementsFeed from '@/components/AnnouncementsFeed';
 import ProfitExpensesChart from '@/components/ProfitExpensesChart';
 import ReportsHistory from '@/components/ReportsHistory';
-import SideNav, { Breadcrumb } from '@/components/SideNav';
+import SideNav, { Breadcrumb, type NavGroup } from '@/components/SideNav';
 import CommandPalette, { type CommandEntry } from '@/components/CommandPalette';
 import { Card, SectionTitle, StatCard, Gauge, EmptyState, AnimatedNumber } from '@/components/ui';
+import HomeTodo from './HomeTodo';
 import NewReportForm from './NewReportForm';
 import SalaryManagement from './SalaryManagement';
 import CaisseExpenses from './CaisseExpenses';
@@ -24,15 +24,16 @@ import DailyClosing from './DailyClosing';
 import FuelStockManagement from '../shared/FuelStockManagement';
 import CapitalEvolution from '../shared/CapitalEvolution';
 import ExportCenter from '../shared/ExportCenter';
+import { useTab } from '@/lib/useTab';
 import { useData } from '@/context/DataContext';
-import { stationRH } from '@/lib/selectors';
-import { fc, liters, shortDate, currentPeriod } from '@/lib/format';
+import { computeCaisse, lowCisterns, stationRH } from '@/lib/selectors';
+import { fc, usd, liters, shortDate, currentPeriod } from '@/lib/format';
 
-type Tab = 'communique' | 'rapport' | 'historique' | 'cloture' | 'carburant' | 'caisse' | 'change' | 'dettes' | 'commandes' | 'fournisseurs' | 'capital' | 'communiques' | 'exports' | 'site' | 'salaires' | 'parametres';
-const NAV_GROUPS = [
+const TABS = ['communique', 'rapport', 'historique', 'cloture', 'carburant', 'caisse', 'change', 'dettes', 'commandes', 'fournisseurs', 'capital', 'communiques', 'exports', 'site', 'salaires', 'parametres'] as const;
+const NAV_GROUPS: NavGroup[] = [
   {
     label: '📊 Tableau de bord',
-    items: [{ id: 'communique', label: "Vue d'ensemble", short: 'Accueil', icon: <Megaphone className="h-4 w-4" /> }],
+    items: [{ id: 'communique', label: "Vue d'ensemble", short: 'Accueil', icon: <Home className="h-4 w-4" /> }],
   },
   {
     label: '⛽ Opérations',
@@ -49,7 +50,7 @@ const NAV_GROUPS = [
       { id: 'caisse', label: 'Caisse & Dépenses', icon: <Receipt className="h-4 w-4" /> },
       { id: 'change', label: 'Bureau de change', icon: <Repeat className="h-4 w-4" /> },
       { id: 'dettes', label: 'Dettes clients', icon: <HandCoins className="h-4 w-4" /> },
-      { id: 'commandes', label: 'Commandes fournisseurs', icon: <Truck className="h-4 w-4" /> },
+      { id: 'commandes', label: 'Commandes', icon: <Truck className="h-4 w-4" /> },
       { id: 'fournisseurs', label: 'Fournisseurs', icon: <BookUser className="h-4 w-4" /> },
       { id: 'capital', label: 'Capital', icon: <Landmark className="h-4 w-4" /> },
     ],
@@ -84,8 +85,15 @@ const COMMANDS: CommandEntry[] = [
 ];
 
 export default function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>('communique');
-  const { reports, pompistes, cisterns, settings, deleteReport, landing, updateLanding } = useData();
+  const [tab, setTab] = useTab(TABS);
+  const { reports, pompistes, cisterns, settings, expenses, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, deleteReport, landing, updateLanding } = useData();
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges);
+  const waiting: Record<string, number> = {
+    cloture: reports.filter((r) => r.status === 'valide' && !r.closed).length,
+    carburant: lowCisterns(cisterns).length,
+    commandes: supplierOrders.filter((o) => o.status === 'en_cours').length,
+  };
+  const nav = NAV_GROUPS.map((g) => ({ ...g, items: g.items.map((it) => ({ ...it, badge: waiting[it.id] })) }));
 
   // Bouton d'urgence : force le statut public OUVERT/FERMÉ (Realtime -> site à jour sans rechargement).
   const stationClosed = landing.open_mode === 'force_closed';
@@ -101,61 +109,59 @@ export default function AdminDashboard() {
   const rh = stationRH(pompistes, settings.taux_journalier);
   const period = currentPeriod();
   const monthReports = reports.filter((r) => r.report_date.startsWith(period) && r.status === 'valide');
-  const caisseMois = monthReports.reduce((s, r) => s + r.total_a_remettre, 0);
   const volSuper = monthReports.reduce((s, r) => s + r.essence_litrage, 0);
   const volGasoil = monthReports.reduce((s, r) => s + r.gasoil_litrage, 0);
   const recent = [...reports].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
 
   return (
-    <DashboardShell>
+    <DashboardShell search>
       <div className="lg:flex lg:items-start lg:gap-6">
-      <SideNav groups={NAV_GROUPS} active={tab} onSelect={(id) => setTab(id as Tab)}
+      <SideNav groups={nav} active={tab} onSelect={setTab}
         bottomBar={{ itemIds: ['communique', 'historique', 'caisse'], centerId: 'rapport' }} />
-      <CommandPalette entries={COMMANDS} onSelect={(id) => setTab(id as Tab)} />
+      <CommandPalette entries={COMMANDS} onSelect={setTab} />
       <div key={tab} className="page-enter min-w-0 flex-1 lg:pb-0">
       <Breadcrumb groups={NAV_GROUPS} active={tab} />
 
       {tab === 'communique' && (
         <div className="space-y-5">
-          {/* Bouton d'urgence : statut public de la station */}
-          <div className="flex items-center justify-between rounded-2xl border border-white/5 bg-night-900 px-4 py-3">
-            <span className={`chip ${stationClosed ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
-              <span className={`h-2 w-2 rounded-full animate-pulse-neon ${stationClosed ? 'bg-rose-400 text-rose-400' : 'bg-emerald-400 text-emerald-400'}`} />
-              {stationClosed ? `Site public : FERMÉE — ${landing.closed_reason || 'exceptionnelle'}` : 'Site public : STATION OUVERTE'}
-            </span>
-            <button onClick={toggleStation} className={`btn !py-1.5 !px-3 text-xs font-bold ${stationClosed ? 'bg-emerald-500 text-night-950' : 'bg-rose-500/80 text-white hover:bg-rose-500'}`}>
-              {stationClosed ? 'Rouvrir la station' : '⛔ Fermer exceptionnellement'}
-            </button>
+          <HomeTodo onSelect={setTab} />
+          <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <StatCard label="Argent en caisse" value={<AnimatedNumber value={caisse.total_fc} format={fc} />} accent={caisse.total_fc < 0 ? 'text-rose-400' : 'text-energy-400'} hint={`${fc(caisse.fc)} + ${usd(caisse.usd)}`} onClick={() => setTab('caisse')} className="col-span-2 sm:col-span-1" />
+            <StatCard label="Super vendu (mois)" value={liters(volSuper)} accent="text-energy-300" onClick={() => setTab('historique')} />
+            <StatCard label="Gasoil vendu (mois)" value={liters(volGasoil)} accent="text-fuel-300" onClick={() => setTab('historique')} />
+            <StatCard label="Manquants en cours" value={fc(rh.totalManquants)} accent="text-rose-400" onClick={() => setTab('salaires')} className="col-span-2 sm:col-span-1" />
           </div>
-
           {/* Actions rapides flottantes (Quick Actions) */}
-          <div className="stagger grid gap-3 sm:grid-cols-3">
-            <button onClick={() => setTab('rapport')} className="quick-action">
+          <div className="stagger grid grid-cols-3 gap-2 sm:gap-3">
+            <button onClick={() => setTab('rapport')} className="quick-action flex-col !gap-2 !p-3 !text-center sm:flex-row sm:!gap-3 sm:!p-4 sm:!text-left">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-energy-500 to-rose-500 text-white shadow-glow-soft"><FilePlus2 className="h-5 w-5" /></span>
-              <span><span className="block font-bold">Saisir un rapport</span><span className="block text-xs text-slate-400">Nouveau shift pompiste</span></span>
+              <span><span className="block text-xs font-bold leading-tight sm:text-base">Saisir un rapport</span><span className="hidden text-xs text-slate-400 sm:block">Nouveau shift pompiste</span></span>
             </button>
-            <button onClick={() => setTab('caisse')} className="quick-action">
+            <button onClick={() => setTab('caisse')} className="quick-action flex-col !gap-2 !p-3 !text-center sm:flex-row sm:!gap-3 sm:!p-4 sm:!text-left">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-fuel-400 to-energy-600 text-night-950 shadow-glow-soft"><Receipt className="h-5 w-5" /></span>
-              <span><span className="block font-bold">Ajouter une dépense</span><span className="block text-xs text-slate-400">FC, USD ou mixte</span></span>
+              <span><span className="block text-xs font-bold leading-tight sm:text-base">Ajouter une dépense</span><span className="hidden text-xs text-slate-400 sm:block">FC, USD ou mixte</span></span>
             </button>
-            <button onClick={() => setTab('caisse')} className="quick-action">
+            <button onClick={() => setTab('caisse')} className="quick-action flex-col !gap-2 !p-3 !text-center sm:flex-row sm:!gap-3 sm:!p-4 sm:!text-left">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-rose-400 to-energy-500 text-white shadow-glow-soft"><Wallet className="h-5 w-5" /></span>
-              <span><span className="block font-bold">Approvisionner la caisse</span><span className="block text-xs text-slate-400">Apport hors rapport</span></span>
+              <span><span className="block text-xs font-bold leading-tight sm:text-base">Approvisionner la caisse</span><span className="hidden text-xs text-slate-400 sm:block">Apport hors rapport</span></span>
             </button>
-          </div>
-          <ChampionsPodium />
-          <AnnouncementsFeed />
-          <div className="stagger grid gap-4 sm:grid-cols-4">
-            <StatCard label="Caisse du mois" value={<AnimatedNumber value={caisseMois} format={fc} />} accent="text-energy-400" />
-            <StatCard label="Volume Super (mois)" value={liters(volSuper)} icon={<Droplets className="h-4 w-4 text-energy-400" />} accent="text-energy-300" />
-            <StatCard label="Volume Gasoil (mois)" value={liters(volGasoil)} icon={<Fuel className="h-4 w-4 text-fuel-400" />} accent="text-fuel-300" />
-            <StatCard label="Manquants en cours" value={fc(rh.totalManquants)} accent="text-rose-400" />
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {cisterns.map((s) => (
               <Gauge key={s.id} label={s.name} current={s.current_l} capacity={s.capacity_l} color={s.fuel === 'gasoil' ? 'fuel' : 'energy'} />
             ))}
           </div>
+          {/* Bouton d'urgence : statut public de la station */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/5 bg-night-900 px-4 py-3">
+            <span className={`chip ${stationClosed ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
+              <span className={`h-2 w-2 rounded-full animate-pulse-neon ${stationClosed ? 'bg-rose-400 text-rose-400' : 'bg-emerald-400 text-emerald-400'}`} />
+              {stationClosed ? `Site public : FERMÉE — ${landing.closed_reason || 'exceptionnelle'}` : 'Site public : STATION OUVERTE'}
+            </span>
+            <button onClick={toggleStation} className={`btn !py-1.5 !px-3 text-xs font-bold ${stationClosed ? 'bg-emerald-500 text-night-950' : 'bg-rose-600 text-white hover:bg-rose-700'}`}>
+              {stationClosed ? 'Rouvrir la station' : 'Fermer exceptionnellement'}
+            </button>
+          </div>
+
           <ProfitExpensesChart />
           <Card>
             <SectionTitle title="Rapports récents" subtitle="Enregistrés (à clôturer) & clôturés" />
@@ -195,6 +201,8 @@ export default function AdminDashboard() {
               </div>
             )}
           </Card>
+          <ChampionsPodium />
+          <AnnouncementsFeed />
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings as SettingsIcon, Fuel, GitBranch, Users, Tag, Save, Plus, Loader2, Shield, Database, Trash2, AlertTriangle, Moon, Sun, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { Fuel, GitBranch, Users, Tag, Save, Plus, Loader2, Shield, Database, Trash2, AlertTriangle, Moon, Sun, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { Card, SectionTitle, Modal } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
@@ -102,19 +102,15 @@ export default function SettingsPanel() {
 
   return (
     <div className="space-y-5">
-      <Card>
-        <SectionTitle icon={<SettingsIcon className="h-5 w-5" />} title="Paramètres global" subtitle="Panneau de configuration maître — modifiez toutes les informations de l'application" />
-      </Card>
-
       {/* PRÉFÉRENCES D'AFFICHAGE — bascule Mode Sombre / Mode Clair */}
       <Card>
         <SectionTitle icon={theme === 'light' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />} title="Préférences d'affichage" subtitle="Mémorisé sur cet appareil (navigateur)" />
         <div className="flex rounded-xl bg-white/5 p-1 sm:w-80">
           <button onClick={() => setTheme('dark')} className={`btn flex-1 !py-2 ${theme === 'dark' ? 'bg-energy-500 text-night-950 shadow-glow' : 'bg-transparent text-slate-300 hover:bg-white/5'}`}>
-            <Moon className="h-4 w-4" /> Mode Sombre
+            <Moon className="h-4 w-4" /> Sombre
           </button>
           <button onClick={() => setTheme('light')} className={`btn flex-1 !py-2 ${theme === 'light' ? 'bg-energy-500 text-night-950 shadow-glow' : 'bg-transparent text-slate-300 hover:bg-white/5'}`}>
-            <Sun className="h-4 w-4" /> Mode Clair
+            <Sun className="h-4 w-4" /> Clair
           </button>
         </div>
       </Card>
@@ -153,7 +149,7 @@ export default function SettingsPanel() {
           {pumps.map((p) => (
             <div key={p.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/10">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{p.label}</p>
+                <p className="font-semibold leading-tight">{p.label}</p>
                 <p className="text-xs text-slate-500">Carburant : {p.fuel === 'gasoil' ? 'Gasoil' : 'Super'}</p>
               </div>
               <select className="field !py-2 w-44" value={p.cistern_id} onChange={(e) => updatePump(p.id, { cistern_id: e.target.value })}>

@@ -205,7 +205,7 @@ export default function ExpensesTable({ expenses, categories, title = 'Journal d
                   className="flex w-full items-center gap-3 bg-white/[0.03] px-4 py-3 text-left transition hover:bg-white/[0.06]">
                   <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: color }} />
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words font-semibold leading-tight" style={{ color }}>{g.cat?.name ?? 'Sans catégorie'}</span>
+                    <span className="cat-name block break-words font-semibold leading-tight" style={{ color }}>{g.cat?.name ?? 'Sans catégorie'}</span>
                     <span className="block text-[11px] text-slate-500">{g.items.length} dépense{g.items.length > 1 ? 's' : ''}</span>
                   </span>
                   <span className="shrink-0 text-right">

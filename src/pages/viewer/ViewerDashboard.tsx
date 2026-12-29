@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   PieChart, Pie, Cell,
 } from 'recharts';
-import { TrendingUp, PieChart as PieIcon, Wallet, Droplets, Megaphone, Landmark, Receipt, History, Fuel, FolderDown } from 'lucide-react';
+import { TrendingUp, PieChart as PieIcon, Wallet, Droplets, Home, Landmark, Receipt, History, Fuel, FolderDown } from 'lucide-react';
 import DashboardShell from '@/components/DashboardShell';
 import ChampionsPodium from '@/components/ChampionsPodium';
 import AnnouncementsFeed from '@/components/AnnouncementsFeed';
@@ -16,16 +15,17 @@ import { Card, SectionTitle, StatCard, Gauge, EmptyState, AnimatedNumber } from 
 import FuelStockManagement from '../shared/FuelStockManagement';
 import CapitalEvolution from '../shared/CapitalEvolution';
 import ExportCenter from '../shared/ExportCenter';
+import { useTab } from '@/lib/useTab';
 import { useData } from '@/context/DataContext';
 import { globalDaily, volumeShare, stationRH } from '@/lib/selectors';
 import { fc, liters, shortDate, fullDate, currentPeriod } from '@/lib/format';
 
 const PIE_COLORS = ['#f97316', '#f59e0b', '#38bdf8', '#a78bfa', '#fb7185', '#fb923c'];
-type Tab = 'global' | 'rapports' | 'carburant' | 'capital' | 'depenses' | 'exports';
+const TABS = ['global', 'rapports', 'carburant', 'capital', 'depenses', 'exports'] as const;
 const NAV_GROUPS = [
   {
     label: '📊 Tableau de bord',
-    items: [{ id: 'global', label: 'Vue globale', short: 'Accueil', icon: <Megaphone className="h-4 w-4" /> }],
+    items: [{ id: 'global', label: 'Vue globale', short: 'Accueil', icon: <Home className="h-4 w-4" /> }],
   },
   {
     label: '⛽ Opérations',
@@ -48,7 +48,7 @@ const NAV_GROUPS = [
 ];
 
 export default function ViewerDashboard() {
-  const [tab, setTab] = useState<Tab>('global');
+  const [tab, setTab] = useTab(TABS);
   const { reports, pompistes, cisterns, settings, expenses, expenseCategories } = useData();
   const period = currentPeriod();
 
@@ -63,11 +63,11 @@ export default function ViewerDashboard() {
   const caMonth = monthReports.filter((r) => r.closed).reduce((s, r) => s + r.total_encaisse, 0);
 
   return (
-    <DashboardShell accent="Vision globale">
+    <DashboardShell accent="Vision globale" search>
       <div className="lg:flex lg:items-start lg:gap-6">
-      <SideNav groups={NAV_GROUPS} active={tab} onSelect={(id) => setTab(id as Tab)}
+      <SideNav groups={NAV_GROUPS} active={tab} onSelect={setTab}
         bottomBar={{ itemIds: ['global', 'rapports', 'depenses'], centerId: 'capital' }} />
-      <CommandPalette onSelect={(id) => setTab(id as Tab)}
+      <CommandPalette onSelect={setTab}
         entries={NAV_GROUPS.flatMap((g) => g.items.map((it) => ({ id: it.id, label: it.label, group: g.label, icon: it.icon })))} />
       <div key={tab} className="page-enter min-w-0 flex-1 lg:pb-0">
       <Breadcrumb groups={NAV_GROUPS} active={tab} />

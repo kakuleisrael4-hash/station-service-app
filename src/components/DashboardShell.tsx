@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Fuel, LogOut, PartyPopper, AlertTriangle, Info, RefreshCw } from 'lucide-react';
+import { Bell, Fuel, LogOut, PartyPopper, AlertTriangle, Info, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
 import { STATION } from '@/constants';
+import { openSearch } from './CommandPalette';
 import { useTableLabels } from '@/lib/useTableLabels';
 import type { NotifType } from '@/types';
 
@@ -91,11 +92,20 @@ function RefreshButton() {
   );
 }
 
-export default function DashboardShell({ children, accent }: { children: ReactNode; accent?: string }) {
+export default function DashboardShell({ children, accent, search }: { children: ReactNode; accent?: string; search?: boolean }) {
   const { user, signOut, isMock } = useAuth();
   const navigate = useNavigate();
   const { stale } = useData();
   useTableLabels();
+  // La molette modifiait en silence le montant d'un champ numérique actif.
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement && el.type === 'number' && el === e.target) el.blur();
+    };
+    document.addEventListener('wheel', onWheel, { passive: true });
+    return () => document.removeEventListener('wheel', onWheel);
+  }, []);
 
   return (
     <div className="min-h-screen">
@@ -116,19 +126,24 @@ export default function DashboardShell({ children, accent }: { children: ReactNo
           )}
 
           <div className="ml-auto flex items-center gap-2">
+            {search && (
+              <button onClick={openSearch} className="btn-ghost hidden !px-3 !font-normal !text-slate-400 lg:inline-flex">
+                <Search className="h-4 w-4" /> Rechercher <kbd className="ml-4 rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] ring-1 ring-white/10">Ctrl K</kbd>
+              </button>
+            )}
             <RefreshButton />
             <NotificationsBell />
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold leading-tight">{user?.full_name}</p>
-              <p className="text-xs text-slate-400">{ROLE_LABEL[user?.role ?? '']}</p>
             </div>
             <button
               onClick={async () => {
+                if (!window.confirm('Se déconnecter de la station ?')) return;
                 await signOut();
                 navigate('/');
               }}
               className="btn-ghost !px-2.5"
-              aria-label="Déconnexion"
+              aria-label="Déconnexion" title="Se déconnecter"
             >
               <LogOut className="h-5 w-5" />
             </button>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'framer-motion';
-import { Star, X } from 'lucide-react';
+import { ChevronRight, Star, X } from 'lucide-react';
 
 /**
  * Compteur digital : anime le nombre de 0 jusqu'à sa valeur réelle (1,5 s,
@@ -34,9 +34,9 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 export function SectionTitle({ icon, title, subtitle, right }: { icon?: ReactNode; title: string; subtitle?: string; right?: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 mb-4">
-      <div className="flex items-center gap-3">
-        {icon && <div className="grid h-10 w-10 place-items-center rounded-xl bg-energy-500/15 text-energy-400">{icon}</div>}
-        <div>
+      <div className="flex min-w-0 items-center gap-3">
+        {icon && <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-energy-500/15 text-energy-400">{icon}</div>}
+        <div className="min-w-0">
           <h2 className="text-lg font-bold leading-tight">{title}</h2>
           {subtitle && <p className="text-sm text-slate-400">{subtitle}</p>}
         </div>
@@ -46,16 +46,17 @@ export function SectionTitle({ icon, title, subtitle, right }: { icon?: ReactNod
   );
 }
 
-export function StatCard({ label, value, icon, accent = 'text-slate-100', hint }: { label: string; value: ReactNode; icon?: ReactNode; accent?: string; hint?: string }) {
+export function StatCard({ label, value, icon, accent = 'text-slate-100', hint, onClick, className = '' }: { label: string; value: ReactNode; icon?: ReactNode; accent?: string; hint?: string; onClick?: () => void; className?: string }) {
+  const Box = onClick ? 'button' : 'div';
   return (
-    <div className="card p-4">
-      <div className="flex items-center justify-between">
+    <Box onClick={onClick} className={`card p-4 text-left ${onClick ? 'flex flex-col items-stretch transition-colors hover:bg-night-800' : ''} ${className}`}>
+      <div className="flex items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
-        {icon && <span className="text-slate-500">{icon}</span>}
+        {icon ? <span className="text-slate-500">{icon}</span> : onClick && <ChevronRight className="h-4 w-4 text-slate-500" />}
       </div>
       <p className={`mt-2 text-2xl font-extrabold tabular-nums ${accent}`}>{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
+    </Box>
   );
 }
 
@@ -103,16 +104,16 @@ export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', 
         <p className={`relative z-10 text-lg font-black tabular-nums ${low ? 'text-rose-400' : 'text-energy-400'}`}>{pct.toFixed(0)}%</p>
       </div>
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="truncate font-semibold">{label}</p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="font-semibold leading-tight">{label}</p>
           <span className={`chip !px-2 !py-0.5 text-[10px] ${color === 'fuel' ? 'bg-fuel-500/15 text-fuel-300' : 'bg-energy-500/15 text-energy-300'}`}>
             {color === 'fuel' ? 'GASOIL' : 'SUPER'}
           </span>
         </div>
-        <p className="mt-1 text-lg font-extrabold tabular-nums text-white">
+        <p className="mt-1 text-lg font-extrabold tabular-nums text-slate-100">
           {Math.round(current).toLocaleString('fr-FR')} <span className="text-xs font-normal text-slate-400">/ {Math.round(capacity).toLocaleString('fr-FR')} {unit}</span>
         </p>
-        {low && <p className="mt-1 text-xs font-semibold text-rose-400 animate-pulse-neon">• Niveau bas</p>}
+        {low && <p className="mt-1 w-fit rounded px-1 text-xs font-semibold text-rose-400 animate-pulse-neon">• Niveau bas</p>}
       </div>
     </div>
   );

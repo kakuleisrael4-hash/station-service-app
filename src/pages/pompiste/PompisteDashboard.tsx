@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { Megaphone, LineChart as LineIcon, Wallet, Star, MessageSquare, Droplets, Fuel, TrendingDown, FileDown, BadgeCheck } from 'lucide-react';
+import { Home, LineChart as LineIcon, Wallet, Star, MessageSquare, Droplets, Fuel, TrendingDown, FileDown, BadgeCheck } from 'lucide-react';
 import { exportPayslipPDF } from '@/lib/pdf';
 import DashboardShell from '@/components/DashboardShell';
 import { MobileTabBar } from '@/components/SideNav';
@@ -8,13 +7,15 @@ import ChampionsPodium from '@/components/ChampionsPodium';
 import AnnouncementsFeed from '@/components/AnnouncementsFeed';
 import { Card, SectionTitle, StatCard, StarRating, EmptyState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
+import { useTab } from '@/lib/useTab';
 import { useData } from '@/context/DataContext';
 import { pompisteDaily, payrollOf } from '@/lib/selectors';
 import { fc, usd, liters, shortDate, fullDate, currentPeriod, monthLabel } from '@/lib/format';
 
-type Tab = 'communique' | 'performances' | 'compte';
+const TAB_IDS = ['communique', 'performances', 'compte'] as const;
+type Tab = (typeof TAB_IDS)[number];
 const TABS: { id: Tab; label: string; short: string; icon: React.ReactNode }[] = [
-  { id: 'communique', label: 'Communiqué', short: 'Accueil', icon: <Megaphone className="h-4 w-4" /> },
+  { id: 'communique', label: 'Accueil', short: 'Accueil', icon: <Home className="h-4 w-4" /> },
   { id: 'performances', label: 'Mes performances', short: 'Perfs', icon: <LineIcon className="h-4 w-4" /> },
   { id: 'compte', label: 'Mon Compte & Salaire', short: 'Mon compte', icon: <Wallet className="h-4 w-4" /> },
 ];
@@ -22,7 +23,7 @@ const TABS: { id: Tab; label: string; short: string; icon: React.ReactNode }[] =
 export default function PompisteDashboard() {
   const { user } = useAuth();
   const { reports, pompistes, settings, salaryPayments } = useData();
-  const [tab, setTab] = useState<Tab>('communique');
+  const [tab, setTab] = useTab(TAB_IDS);
 
   const me = pompistes.find((p) => p.id === user?.pompiste_id || p.user_id === user?.id);
   const myPayments = salaryPayments
@@ -65,7 +66,7 @@ export default function PompisteDashboard() {
         <span className="grid h-9 w-9 place-items-center rounded-xl bg-energy-500/15 text-energy-400 [&>svg]:h-5 [&>svg]:w-5">{TABS.find((t) => t.id === tab)?.icon}</span>
         {TABS.find((t) => t.id === tab)?.label}
       </h1>
-      <MobileTabBar active={tab} onSelect={(id) => setTab(id as Tab)}
+      <MobileTabBar active={tab} onSelect={setTab}
         items={TABS.map((t) => ({ id: t.id, label: t.short, icon: t.icon }))} />
 
       {tab === 'communique' && (

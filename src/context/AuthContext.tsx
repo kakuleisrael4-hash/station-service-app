@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { AppUser, Role } from '@/types';
 import { getDb } from '@/lib/db';
+import { clearDraft } from '@/lib/reportDraft';
 
 interface AuthCtx {
   user: AppUser | null;
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await db.signOut();
+    clearDraft();
     setUser(null);
   }, [db]);
 
