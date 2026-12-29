@@ -5,7 +5,7 @@
 import type { StationData } from './db';
 import type { Attachment } from '@/types';
 import { FUEL_LABEL } from '@/constants';
-import { debtPaid, debtRemaining } from './selectors';
+import { debtPaid, debtRemaining, orderCashOut, supplierStats } from './selectors';
 import { currentPeriod, monthLabel } from './format';
 import { exportClosingPDF, exportPayslipPDF, exportReportPDF, exportTablePDF, type PdfFile } from './pdf';
 import { buildXlsx, type Sheet } from './xlsx';
@@ -110,9 +110,15 @@ const DEFS: Def<any>[] = [
   }),
   def({
     id: 'commandes', label: 'Commandes fournisseurs', group: 'Finances',
-    cols: [['Date', 'date', 10], ['Fournisseur', 'text', 22], ['Carburant', 'text', 10], ['Citerne', 'text', 16], ['Commandé', 'l', 12], ['Livré', 'l', 12], ['Prix', 'fc', 15], ['Acompte', 'fc', 14], ['Statut', 'text', 10], ['Livré le', 'date', 10]],
+    cols: [['Date', 'date', 10], ['Fournisseur', 'text', 22], ['Carburant', 'text', 10], ['Citerne', 'text', 16], ['Commandé', 'l', 12], ['Livré', 'l', 12], ['Prix', 'fc', 15], ['Payé', 'fc', 14], ['Statut', 'text', 10], ['Livré le', 'date', 10]],
     items: (d) => d.supplierOrders, date: (o) => o.order_date,
-    row: (o, d) => [day(o.order_date), o.supplier_name, FUEL_LABEL[o.fuel], cit(d, o.cistern_id), o.volume_l, o.delivered_volume_l ?? (o.status === 'livre' ? o.volume_l : null), o.purchase_price, o.deposit, ORDER[o.status] ?? o.status, day(o.delivered_at)],
+    row: (o, d) => [day(o.order_date), o.supplier_name, FUEL_LABEL[o.fuel], cit(d, o.cistern_id), o.volume_l, o.delivered_volume_l ?? (o.status === 'livre' ? o.volume_l : null), o.purchase_price, orderCashOut(o), ORDER[o.status] ?? o.status, day(o.delivered_at)],
+  }),
+  def({
+    id: 'fournisseurs', label: 'Répertoire des fournisseurs', group: 'Finances',
+    cols: [['Nom', 'text', 22], ['Téléphone', 'text', 14], ['Adresse', 'text', 20], ['Note', 'text', 10], ['Commandes', 'num', 11], ['Livré', 'l', 12], ['Payé', 'fc', 16], ['Remarque', 'text', 24]],
+    items: (d) => d.suppliers,
+    row: (s, d) => { const t = supplierStats(s, d.supplierOrders); return [s.name, s.phone, s.address, s.rating ? `${s.rating} / 5` : 'Non noté', t.count, t.delivered, t.paid, s.note]; },
   }),
   def({
     id: 'capital', label: 'Évolution du capital', group: 'Finances',

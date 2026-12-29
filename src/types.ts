@@ -215,14 +215,26 @@ export interface DebtPayment {
 }
 
 // ------------------------ COMMANDES FOURNISSEURS ---------------------
+/** Répertoire des fournisseurs. */
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  note: string; // remarque libre
+  rating: number; // 1 à 5 étoiles ; 0 = pas encore noté
+  created_at: string;
+}
+
 export interface SupplierOrder {
   id: string;
   supplier_name: string;
+  supplier_id?: string | null; // fiche du répertoire (null si retirée)
   fuel: FuelType; // SUPER ou GASOIL (arrivage)
   cistern_id: string; // citerne de déchargement (cohérente avec fuel)
   volume_l: number; // volume commandé (réduit au volume livré si clôturée)
   purchase_price: number; // pro-raté au volume livré une fois close
-  deposit: number;
+  deposit: number; // sorti de la caisse à la commande (= prix total)
   status: OrderStatus;
   order_date: string;
   delivered_at?: string | null;

@@ -32,6 +32,7 @@ import type {
   SalaryPayment,
   Settings,
   StockLog,
+  Supplier,
   SupplierOrder,
   TempsUnite,
 } from '@/types';
@@ -50,6 +51,7 @@ export interface StationData {
   debts: Debt[];
   debtPayments: DebtPayment[];
   supplierOrders: SupplierOrder[];
+  suppliers: Supplier[];
   cashEntries: CashEntry[];
   currencyExchanges: CurrencyExchange[];
   dailyClosings: DailyClosing[];
@@ -84,10 +86,10 @@ export interface NewOrderInput {
   fuel: FuelType;
   cistern_id: string;
   volume_l: number;
-  purchase_price: number;
-  deposit: number;
+  purchase_price: number; // payé en totalité à la commande
   order_date: string;
 }
+export type SupplierInput = Omit<Supplier, 'id' | 'created_at'>;
 export interface NewCashInput {
   currency: Currency;
   amount: number;
@@ -161,7 +163,13 @@ export interface StationDB {
   deleteCurrencyExchange(id: string): Promise<void>;
   addDebt(input: NewDebtInput): Promise<void>;
   addDebtPayment(debtId: string, amount: number, date: string): Promise<void>;
+  /** Crée une commande : son prix total sort aussitôt de la caisse et le
+   *  fournisseur rejoint le répertoire s'il est nouveau. */
   createSupplierOrder(input: NewOrderInput): Promise<void>;
+  /** Ajoute un fournisseur, ou modifie celui dont l'id est donné. */
+  saveSupplier(input: SupplierInput, id?: string): Promise<void>;
+  /** Retire du répertoire ; les commandes sont conservées. */
+  deleteSupplier(id: string): Promise<void>;
   setOrderStatus(orderId: string, status: OrderStatus): Promise<void>;
   /** Petite livraison express : injecte directement du carburant dans une
    *  citerne (sans bookkeeping fournisseur/commande — arrivages mineurs). */

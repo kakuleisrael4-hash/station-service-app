@@ -1,21 +1,26 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Truck, Plus, CheckCircle2, Clock, Loader2, FileDown, Trash2 } from 'lucide-react';
 import { exportOrdersPDF } from '@/lib/pdf';
-import { Card, SectionTitle, StatCard, EmptyState, Modal } from '@/components/ui';
+import { Card, SectionTitle, StatCard, EmptyState, Modal, StarRating } from '@/components/ui';
 import { useData } from '@/context/DataContext';
 import { toast } from '@/components/Toaster';
 import { FUEL_LABEL } from '@/constants';
+import { computeCaisse, findSupplier, orderCashOut } from '@/lib/selectors';
 import { fc, liters, fullDate, todayISO } from '@/lib/format';
 import type { FuelType } from '@/types';
 
 export default function Orders() {
-  const { supplierOrders: orders, cisterns, createSupplierOrder: createOrder, deliverOrder, deleteOrder } = useData();
+  const { supplierOrders: orders, suppliers, cisterns, reports, expenses, debtPayments, cashEntries, salaryPayments, currencyExchanges, settings, createSupplierOrder: createOrder, deliverOrder, deleteOrder } = useData();
+  const caisseFc = computeCaisse(reports, expenses, debtPayments, orders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges).fc;
 
   const firstOf = (fuel: string) => cisterns.find((c) => c.fuel === fuel)?.id ?? '';
-  const [form, setForm] = useState({ supplier_name: '', fuel: 'super', cistern_id: firstOf('super'), volume_l: '', purchase_price: '', deposit: '', order_date: todayISO() });
+  const [form, setForm] = useState({ supplier_name: '', fuel: 'super', cistern_id: firstOf('super'), volume_l: '', purchase_price: '', order_date: todayISO() });
+  const known = findSupplier(suppliers, form.supplier_name);
+  const price = parseFloat(form.purchase_price) || 0;
   const setFuel = (fuel: string) => setForm((f) => ({ ...f, fuel, cistern_id: firstOf(fuel) }));
   const availableCisterns = cisterns.filter((c) => c.fuel === form.fuel);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // un double clic paierait deux fois
   const [err, setErr] = useState<string | null>(null);
 
   // ---- Réception d'une commande (livraison totale ou partielle) ----
@@ -49,24 +54,27 @@ export default function Orders() {
 
   async function remove(o: any, citName: string) {
     const msg = o.status === 'livre' || o.status === 'partielle'
-      ? `⚠ Cette commande a été LIVRÉE (au moins partiellement) : sa suppression va soustraire ${o.volume_l.toLocaleString('fr-FR')} L du stock de ${citName} et retirer sa valeur du Capital. Continuer ?`
-      : `Supprimer la commande « ${o.supplier_name} » (en cours) ? L'acompte sera retiré du calcul de la caisse.`;
+      ? `⚠ Cette commande a été LIVRÉE (au moins partiellement) : sa suppression va soustraire ${o.volume_l.toLocaleString('fr-FR')} L du stock de ${citName} et remettre ${fc(orderCashOut(o))} dans la caisse. Continuer ?`
+      : `Supprimer la commande « ${o.supplier_name} » (en cours) ? ${fc(orderCashOut(o))} reviendront dans la caisse.`;
     if (!window.confirm(msg)) return;
     setErr(null);
     try { await deleteOrder(o.id); } catch (e) { setErr(e instanceof Error ? e.message : 'Suppression impossible.'); }
   }
 
   async function submit() {
-    const volume_l = parseFloat(form.volume_l), purchase_price = parseFloat(form.purchase_price), deposit = parseFloat(form.deposit) || 0;
+    const volume_l = parseFloat(form.volume_l), purchase_price = price;
     if (!form.supplier_name.trim()) return toast('error', 'Indiquez le nom du fournisseur.');
     if (!form.cistern_id) return toast('error', 'Choisissez la citerne de déchargement.');
     if (!Number.isFinite(volume_l) || volume_l <= 0) return toast('error', 'Indiquez le volume commandé (litres).');
-    if (purchase_price < 0 || deposit < 0) return toast('error', 'Un montant ne peut pas être négatif.');
+    if (purchase_price <= 0) return toast('error', "Indiquez le prix d'achat total : il est déduit de la caisse.");
+    if (sending.current) return;
+    if (purchase_price > caisseFc && !window.confirm(`La caisse FC contient ${fc(caisseFc)} et cette commande coûte ${fc(purchase_price)}. La caisse FC deviendra négative. Continuer quand même ?`)) return;
+    sending.current = true;
     setBusy(true);
     try {
-      await createOrder({ supplier_name: form.supplier_name, fuel: form.fuel as FuelType, cistern_id: form.cistern_id, volume_l, purchase_price: purchase_price || 0, deposit, order_date: form.order_date });
-      setForm({ supplier_name: '', fuel: 'super', cistern_id: firstOf('super'), volume_l: '', purchase_price: '', deposit: '', order_date: todayISO() });
-    } finally { setBusy(false); }
+      await createOrder({ supplier_name: form.supplier_name, fuel: form.fuel as FuelType, cistern_id: form.cistern_id, volume_l, purchase_price, order_date: form.order_date });
+      setForm({ supplier_name: '', fuel: 'super', cistern_id: firstOf('super'), volume_l: '', purchase_price: '', order_date: todayISO() });
+    } catch { /* message déjà affiché */ } finally { sending.current = false; setBusy(false); }
   }
 
   return (
@@ -74,11 +82,11 @@ export default function Orders() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Commandes en cours" value={orders.filter((o) => o.status === 'en_cours').length} accent="text-fuel-400" icon={<Clock className="h-4 w-4" />} />
         <StatCard label="Volume commandé (en cours)" value={liters(orders.filter((o) => o.status === 'en_cours').reduce((s, o) => s + o.volume_l, 0))} />
-        <StatCard label="Acomptes versés (en cours)" value={fc(orders.filter((o) => o.status === 'en_cours').reduce((s, o) => s + o.deposit, 0))} />
+        <StatCard label="Déjà payé (en cours)" value={fc(orders.filter((o) => o.status === 'en_cours').reduce((s, o) => s + orderCashOut(o), 0))} />
       </div>
 
       <Card>
-        <SectionTitle icon={<Plus className="h-5 w-5" />} title="Nouvel arrivage / commande fournisseur" subtitle="Type de carburant + citerne de déchargement obligatoires" />
+        <SectionTitle icon={<Plus className="h-5 w-5" />} title="Nouvel arrivage / commande fournisseur" subtitle="Le prix total est déduit de la caisse dès la commande" />
         {/* Type de carburant (impose la/les citernes possibles) */}
         <div className="mb-3">
           <label className="label">Type de carburant *</label>
@@ -92,7 +100,13 @@ export default function Orders() {
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <input className="field" placeholder="Nom du fournisseur" value={form.supplier_name} onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
+          <div className="min-w-0">
+            <input className="field" list="fournisseurs" placeholder="Nom du fournisseur" aria-label="Nom du fournisseur" value={form.supplier_name} onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
+            <datalist id="fournisseurs">{suppliers.map((s) => <option key={s.id} value={s.name} />)}</datalist>
+            {known ? (
+              <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">{known.rating > 0 ? <StarRating value={known.rating} readOnly size={14} /> : 'Fournisseur pas encore noté'}</div>
+            ) : form.supplier_name.trim() && <p className="mt-1 text-[11px] text-slate-500">Nouveau : il sera ajouté au répertoire</p>}
+          </div>
           <div>
             <select className="field w-full" value={form.cistern_id} onChange={(e) => setForm({ ...form, cistern_id: e.target.value })} disabled={form.fuel === 'gasoil'}>
               {availableCisterns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -102,7 +116,6 @@ export default function Orders() {
           <input type="date" className="field" value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} />
           <input type="number" className="field" placeholder="Volume (litres)" value={form.volume_l} onChange={(e) => setForm({ ...form, volume_l: e.target.value })} />
           <input type="number" className="field" placeholder="Prix d'achat total (FC)" value={form.purchase_price} onChange={(e) => setForm({ ...form, purchase_price: e.target.value })} />
-          <input type="number" className="field" placeholder="Acompte versé (FC)" value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} />
         </div>
         {form.cistern_id && (() => {
           const cit = cisterns.find((c) => c.id === form.cistern_id);
@@ -110,6 +123,11 @@ export default function Orders() {
           const dispo = cit.capacity_l - cit.current_l;
           return <p className="mt-2 text-xs text-slate-500">Espace disponible dans {cit.name} : <span className="tabular-nums text-slate-300">{liters(dispo)}</span> sur {liters(cit.capacity_l)}.</p>;
         })()}
+        {price > 0 && (
+          <p className={`mt-3 rounded-xl px-3 py-2 text-sm ring-1 ${price > caisseFc ? 'bg-rose-500/10 text-rose-300 ring-rose-400/30' : 'bg-amber-500/10 text-amber-200 ring-amber-400/30'}`}>
+            <span className="font-bold tabular-nums">{fc(price)}</span> sortiront de la caisse. Caisse FC : {fc(caisseFc)} → <span className="font-bold tabular-nums">{fc(caisseFc - price)}</span>
+          </p>
+        )}
         <button onClick={submit} disabled={busy} className="btn-primary mt-4">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Créer la commande</button>
       </Card>
 
@@ -122,7 +140,7 @@ export default function Orders() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                <th className="pb-2">Fournisseur</th><th className="pb-2">Carburant</th><th className="pb-2">Citerne</th><th className="pb-2 text-right">Volume</th><th className="pb-2 text-right">Prix</th><th className="pb-2 text-right">Acompte</th><th className="pb-2">Statut</th><th className="pb-2"></th>
+                <th className="pb-2">Fournisseur</th><th className="pb-2">Carburant</th><th className="pb-2">Citerne</th><th className="pb-2 text-right">Volume</th><th className="pb-2 text-right">Prix</th><th className="pb-2 text-right">Payé</th><th className="pb-2">Statut</th><th className="pb-2"></th>
               </tr></thead>
               <tbody className="divide-y divide-white/5">
                 {orders.map((o) => {
@@ -134,7 +152,7 @@ export default function Orders() {
                       <td className="py-2 text-slate-300">{cit?.name ?? o.cistern_id}</td>
                       <td className="py-2 text-right tabular-nums">{liters(o.volume_l)}</td>
                       <td className="py-2 text-right tabular-nums">{fc(o.purchase_price)}</td>
-                      <td className="py-2 text-right tabular-nums">{fc(o.deposit)}</td>
+                      <td className="py-2 text-right tabular-nums">{fc(orderCashOut(o))}{orderCashOut(o) < o.purchase_price && <span className="block text-[10px] text-amber-300">reste {fc(o.purchase_price - orderCashOut(o))} à la livraison</span>}</td>
                       <td className="py-2">
                         <span className={`chip ${o.status === 'livre' ? 'bg-energy-500/15 text-energy-300' : o.status === 'partielle' ? 'bg-amber-500/15 text-amber-300' : 'bg-fuel-500/15 text-fuel-300'}`}>
                           {o.status === 'livre' ? <><CheckCircle2 className="h-3 w-3" /> Livré</> : o.status === 'partielle' ? <><CheckCircle2 className="h-3 w-3" /> Partielle</> : <><Clock className="h-3 w-3" /> En cours</>}
@@ -188,7 +206,7 @@ export default function Orders() {
                     {deliverBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Conserver le reliquat
                   </button>
                 </div>
-                <p className="mt-2 text-[11px] text-slate-500">« Solder » annule le reste. « Conserver » crée une nouvelle commande « en cours » pour {liters(remainingVol)}.</p>
+                <p className="mt-2 text-[11px] text-slate-500">« Solder » annule le reste : la partie non livrée déjà payée revient dans la caisse (à choisir si le fournisseur vous rembourse). « Conserver » garde une commande « en cours », déjà payée, pour {liters(remainingVol)}.</p>
               </>
             )}
           </>

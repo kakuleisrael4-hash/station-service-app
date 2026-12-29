@@ -2,7 +2,7 @@
 //  Sélecteurs / agrégations dérivées (purs, testables).
 // =====================================================================
 import type {
-  CashEntry, Cistern, CurrencyExchange, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SalaryPayment, SupplierOrder,
+  CashEntry, Cistern, CurrencyExchange, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SalaryPayment, Supplier, SupplierOrder,
 } from '@/types';
 import { currentPeriod } from './format';
 
@@ -182,10 +182,27 @@ export function debtRemaining(debt: Debt, payments: DebtPayment[]): number {
   return Math.max(debt.total_amount - debtPaid(debt, payments), 0);
 }
 
-/** Décaissement réel d'une commande fournisseur : acompte, ou prix (déjà
- *  pro-raté au volume livré) si livrée totalement ou partiellement. */
+/** Décaissement réel d'une commande fournisseur : montant versé à la commande
+ *  (prix total ; simple acompte sur les anciennes commandes), ou prix pro-raté
+ *  au volume livré si livrée totalement ou partiellement. */
 export function orderCashOut(o: SupplierOrder): number {
   return o.status === 'livre' || o.status === 'partielle' ? o.purchase_price : o.deposit;
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const findSupplier = (suppliers: Supplier[], name: string) => suppliers.find((s) => sameName(s.name, name));
+
+/** Activité d'un fournisseur, calculée sur ses commandes. */
+export function supplierStats(s: Supplier, orders: SupplierOrder[]) {
+  const mine = orders.filter((o) => (o.supplier_id ? o.supplier_id === s.id : sameName(o.supplier_name, s.name)));
+  const done = mine.filter((o) => o.status !== 'en_cours');
+  return {
+    count: mine.filter((o) => !o.parent_order_id).length, // un reliquat n'est pas une nouvelle commande
+    pending: mine.length - done.length,
+    delivered: done.reduce((t, o) => t + o.volume_l, 0),
+    paid: mine.reduce((t, o) => t + orderCashOut(o), 0),
+    last: mine.reduce((d, o) => (o.order_date > d ? o.order_date : d), ''),
+  };
 }
 
 export interface CaisseBalance {

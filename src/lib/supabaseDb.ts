@@ -125,7 +125,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       const { data: { session } } = await sb.auth.getSession();
       const none = Promise.resolve({ data: [] as any[] });
       const guarded: typeof all = session ? all : () => none;
-      const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow] =
+      const [users, pompistes, reports, readings, expenses, cisterns, pumps, movements, cats, debts, payments, orders, suppliers, cash, exch, closings, capital, stockLogs, announcements, settingsRow, notifs, salary, salaryPays, landingRow] =
         await Promise.all([
           guarded('users'),
           guarded('pompiste_profiles', [['display_name', true]]),
@@ -139,6 +139,12 @@ export function createSupabaseDb(url: string, key: string): StationDB {
           guarded('debts', [['date', false]]),
           guarded('debt_payments'),
           guarded('supplier_orders', [['order_date', false]]),
+          // Table absente tant que migration_fournisseurs.sql n'est pas passée :
+          // le reste de l'application doit continuer à se charger.
+          guarded('suppliers', [['name', true]]).catch((e: Error) => {
+            if (/could not find the table|does not exist/i.test(e.message)) return { data: [] };
+            throw e;
+          }),
           guarded('cash_entries', [['date', false]]),
           guarded('currency_exchanges', [['date', false]]),
           guarded('daily_closings', [['closed_at', false]]),
@@ -167,6 +173,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         debts: (debts.data ?? []).map((d: any) => ({ ...d, liters: n(d.liters), total_amount: n(d.total_amount), currency: d.currency ?? 'FC' })) as any,
         debtPayments: (payments.data ?? []).map((p: any) => ({ ...p, amount: n(p.amount), currency: p.currency ?? 'FC' })) as any,
         supplierOrders: (orders.data ?? []).map((o: any) => ({ ...o, volume_l: n(o.volume_l), purchase_price: n(o.purchase_price), deposit: n(o.deposit) })) as any,
+        suppliers: (suppliers.data ?? []).map((s: any) => ({ ...s, rating: n(s.rating) })) as any,
         cashEntries: (cash.data ?? []).map((c: any) => ({ ...c, amount: n(c.amount) })) as any,
         currencyExchanges: (exch.data ?? []).map((e: any) => ({ ...e, amount: n(e.amount), amount_to: n(e.amount_to), rate: n(e.rate) })) as any,
         dailyClosings: (closings.data ?? []).map((d: any) => ({ ...d, report_ids: d.report_ids ?? [], report_count: n(d.report_count), total_super_l: n(d.total_super_l), total_gasoil_l: n(d.total_gasoil_l), total_volume_l: n(d.total_volume_l), total_encaisse: n(d.total_encaisse), total_benefice: n(d.total_benefice) })) as any,
@@ -374,7 +381,15 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (error) throw new Error(error.message);
     },
     async createSupplierOrder(input: NewOrderInput) {
-      const { error } = await sb.from('supplier_orders').insert({ ...input, status: 'en_cours' });
+      const { error } = await sb.from('supplier_orders').insert({ ...input, deposit: input.purchase_price, status: 'en_cours' });
+      if (error) throw new Error(error.message);
+    },
+    async saveSupplier(input, id) {
+      const { error } = id ? await sb.from('suppliers').update(input).eq('id', id) : await sb.from('suppliers').insert(input);
+      if (error) throw new Error(error.code === '23505' ? `« ${input.name} » est déjà dans le répertoire.` : error.message);
+    },
+    async deleteSupplier(id) {
+      const { error } = await sb.from('suppliers').delete().eq('id', id);
       if (error) throw new Error(error.message);
     },
     async setOrderStatus(orderId, status) {

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AppUser, Attachment, LandingContent, OrderStatus, PompisteProfile, Pump, ReportDraft, Role, Settings } from '@/types';
-import { getDb, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StationData } from '@/lib/db';
+import { getDb, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StationData, type SupplierInput } from '@/lib/db';
 import { useAuth } from './AuthContext';
 import { toast } from '@/components/Toaster';
 import { DEFAULT_LANDING, DEFAULT_SETTINGS } from '@/constants';
@@ -27,6 +27,8 @@ interface DataCtx extends StationData {
   addDebt: (input: NewDebtInput) => Promise<void>;
   addDebtPayment: (debtId: string, amount: number, date: string) => Promise<void>;
   createSupplierOrder: (input: NewOrderInput) => Promise<void>;
+  saveSupplier: (input: SupplierInput, id?: string) => Promise<void>;
+  deleteSupplier: (id: string) => Promise<void>;
   setOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   deliverOrder: (orderId: string, deliveredVolume: number, keepResidual: boolean) => Promise<void>;
   quickDelivery: (cisternId: string, volumeL: number, motif: string) => Promise<void>;
@@ -60,6 +62,7 @@ const EMPTY: StationData = {
   debts: [],
   debtPayments: [],
   supplierOrders: [],
+  suppliers: [],
   cashEntries: [],
   currencyExchanges: [],
   dailyClosings: [],
@@ -168,7 +171,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const deleteCurrencyExchange = useCallback(async (id: string) => { await run(() => db.deleteCurrencyExchange(id), 'Échange supprimé.'); }, [db, run]);
   const addDebt = useCallback(async (input: NewDebtInput) => { await run(() => db.addDebt(input), 'Dette enregistrée.'); }, [db, run]);
   const addDebtPayment = useCallback(async (debtId: string, amount: number, date: string) => { await run(() => db.addDebtPayment(debtId, amount, date), 'Remboursement enregistré.'); }, [db, run]);
-  const createSupplierOrder = useCallback(async (input: NewOrderInput) => { await run(() => db.createSupplierOrder(input), 'Commande enregistrée.'); }, [db, run]);
+  const createSupplierOrder = useCallback(async (input: NewOrderInput) => { await run(() => db.createSupplierOrder(input), 'Commande enregistrée et déduite de la caisse.'); }, [db, run]);
+  const saveSupplier = useCallback(async (input: SupplierInput, id?: string) => { await run(() => db.saveSupplier(input, id), 'Fournisseur enregistré.'); }, [db, run]);
+  const deleteSupplier = useCallback(async (id: string) => { await run(() => db.deleteSupplier(id), 'Fournisseur retiré.'); }, [db, run]);
   const setOrderStatus = useCallback(async (orderId: string, status: OrderStatus) => { await run(() => db.setOrderStatus(orderId, status)); }, [db, run]);
   const deliverOrder = useCallback(async (orderId: string, deliveredVolume: number, keepResidual: boolean) => { await run(() => db.deliverOrder(orderId, deliveredVolume, keepResidual), 'Livraison enregistrée.'); }, [db, run]);
   const quickDelivery = useCallback(async (cisternId: string, volumeL: number, motif: string) => { await run(() => db.quickDelivery(cisternId, volumeL, motif), 'Livraison enregistrée.'); }, [db, run]);
@@ -189,7 +194,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const uploadImage = useCallback((file: File) => db.uploadImage(file), [db]);
 
   return (
-    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
+    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addDebtPayment, createSupplierOrder, saveSupplier, deleteSupplier, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
       {children}
     </Ctx.Provider>
   );

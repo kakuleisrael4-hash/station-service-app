@@ -10,7 +10,7 @@ import type {
   Report, Role, Settings,
 } from '@/types';
 import { computeReport, expenseFC } from './calc';
-import { computeCapital, manquantApresPaie } from './selectors';
+import { computeCapital, findSupplier, manquantApresPaie } from './selectors';
 import { fileToDataUrl, fileToRawDataUrl } from './files';
 import { currentPeriod, monthLabel, todayISO } from './format';
 import { CISTERNS_DEF, DEFAULT_EXPENSE_CATEGORIES, DEFAULT_LANDING, DEFAULT_SETTINGS, PUMPS } from '@/constants';
@@ -57,7 +57,7 @@ function seed(): StationData {
 
   return {
     users, pompistes, reports: [], cisterns, pumps, fuelMovements: [],
-    expenseCategories, expenses: [], debts: [], debtPayments: [], supplierOrders: [],
+    expenseCategories, expenses: [], debts: [], debtPayments: [], supplierOrders: [], suppliers: [],
     cashEntries: [], currencyExchanges: [], dailyClosings: [], capitalHistory: [], stockLogs: [], announcements: [], settings, landing,
     notifications, salaryHistory: [], salaryPayments: [],
   };
@@ -77,7 +77,7 @@ function load(): StationData {
     if (raw) {
       const parsed = JSON.parse(raw) as StationData;
       const complete = REQUIRED_KEYS.every((k) => parsed[k] != null);
-      if (complete) return parsed;
+      if (complete) return { ...parsed, suppliers: parsed.suppliers ?? [] };
     }
   } catch { /* ignore */ }
   const fresh = seed();
@@ -392,8 +392,28 @@ export const mockDb: StationDB = {
     emit();
   },
   async createSupplierOrder(input: NewOrderInput) {
-    store.supplierOrders = [{ id: uid(), supplier_name: input.supplier_name, fuel: input.fuel, cistern_id: input.cistern_id, volume_l: input.volume_l, purchase_price: input.purchase_price, deposit: input.deposit, status: 'en_cours', order_date: input.order_date, delivered_at: null }, ...store.supplierOrders];
+    if (!(input.purchase_price > 0)) throw new Error("Indiquez le prix d'achat total : il est déduit de la caisse dès la commande.");
+    let sup = findSupplier(store.suppliers, input.supplier_name);
+    if (!sup) {
+      sup = { id: uid(), name: input.supplier_name.trim(), phone: '', address: '', note: '', rating: 0, created_at: new Date().toISOString() };
+      store.suppliers = [...store.suppliers, sup];
+    }
+    store.supplierOrders = [{ id: uid(), supplier_name: sup.name, supplier_id: sup.id, fuel: input.fuel, cistern_id: input.cistern_id, volume_l: input.volume_l, purchase_price: input.purchase_price, deposit: input.purchase_price, status: 'en_cours', order_date: input.order_date, delivered_at: null }, ...store.supplierOrders];
     snapshotCapital();
+    emit();
+  },
+  async saveSupplier(input, id) {
+    const twin = findSupplier(store.suppliers, input.name);
+    if (twin && twin.id !== id) throw new Error(`« ${input.name} » est déjà dans le répertoire.`);
+    if (id) {
+      store.suppliers = store.suppliers.map((s) => (s.id === id ? { ...s, ...input } : s));
+      store.supplierOrders = store.supplierOrders.map((o) => (o.supplier_id === id ? { ...o, supplier_name: input.name } : o));
+    } else store.suppliers = [...store.suppliers, { ...input, id: uid(), created_at: new Date().toISOString() }];
+    emit();
+  },
+  async deleteSupplier(id) {
+    store.suppliers = store.suppliers.filter((s) => s.id !== id);
+    store.supplierOrders = store.supplierOrders.map((o) => (o.supplier_id === id ? { ...o, supplier_id: null } : o));
     emit();
   },
   async setOrderStatus(orderId, status) {
@@ -456,7 +476,7 @@ export const mockDb: StationDB = {
 
     // Reliquat conservé : nouvelle commande 'en_cours' pour le volume restant.
     if (!full && keepResidual) {
-      store.supplierOrders = [{ id: uid(), supplier_name: o.supplier_name, fuel: o.fuel, cistern_id: o.cistern_id, volume_l: remainingVolume, purchase_price: remainingPrice, deposit: residualDeposit, status: 'en_cours', order_date: todayISO(), delivered_at: null, delivered_volume_l: 0, parent_order_id: o.id }, ...store.supplierOrders];
+      store.supplierOrders = [{ id: uid(), supplier_name: o.supplier_name, supplier_id: o.supplier_id, fuel: o.fuel, cistern_id: o.cistern_id, volume_l: remainingVolume, purchase_price: remainingPrice, deposit: residualDeposit, status: 'en_cours', order_date: todayISO(), delivered_at: null, delivered_volume_l: 0, parent_order_id: o.id }, ...store.supplierOrders];
     }
 
     snapshotCapital();

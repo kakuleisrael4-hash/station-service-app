@@ -22,35 +22,33 @@ export default function CapitalEvolution() {
       <Card>
         <SectionTitle icon={<Landmark className="h-5 w-5" />} title="Évolution du Capital" subtitle="Santé financière globale de la station" />
         <div className="rounded-xl bg-white/[0.03] px-4 py-3 text-sm text-slate-300 ring-1 ring-white/10">
-          <span className="font-semibold text-energy-300">Capital</span> = Argent en Caisse + Valeur Stock Carburant + Acomptes versés (Commandes en Cours)
-          <span className="ml-1 text-slate-500">(hors dettes clients, et hors solde non payé des commandes — suivis séparément)</span>
+          <span className="font-semibold text-energy-300">Capital</span> = Argent en Caisse + Valeur Stock Carburant + Commandes payées, pas encore livrées
+          <span className="ml-1 text-slate-500">(hors dettes clients, suivies séparément)</span>
         </div>
       </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Argent en caisse" value={fc(b.caisse)} icon={<Wallet className="h-4 w-4" />} accent={b.caisse < 0 ? 'text-rose-400' : 'text-slate-100'} />
         <StatCard label="Valeur stock carburant" value={fc(b.stock_value)} icon={<Droplets className="h-4 w-4" />} />
-        <StatCard label="Acomptes commandes en cours" value={fc(b.orders_value)} icon={<Truck className="h-4 w-4" />} accent="text-sky-400" />
+        <StatCard label="Commandes payées à livrer" value={fc(b.orders_value)} icon={<Truck className="h-4 w-4" />} accent="text-sky-400" />
         <StatCard label="CAPITAL TOTAL" value={<AnimatedNumber value={b.capital} format={fc} />} icon={<TrendingUp className="h-4 w-4" />} accent="text-energy-400" />
       </div>
 
-      {/* Valeur TOTALE (coût d'achat) des commandes en cours — INFORMATIF,
-          pas additionné au Capital (seul l'acompte déjà versé l'est). Sort
-          naturellement de ce total dès que la commande est livrée (statut
-          quitte 'en_cours'), le volume livré intégrant alors stockValue. */}
-      {b.orders_full_cost > 0 && (
+      {/* Anciennes commandes réglées par acompte : reste à payer, INFORMATIF.
+          Les nouvelles commandes sont payées en totalité dès leur création. */}
+      {b.orders_full_cost > b.orders_value && (
         <Card className="ring-1 ring-sky-400/20">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-400"><Truck className="h-5 w-5" /></div>
               <div>
                 <p className="font-semibold text-sky-300">Valeur totale des commandes en cours (coût d'achat)</p>
-                <p className="text-xs text-slate-500">Informatif — carburant commandé pas encore livré. Non inclus dans le Capital (seul l'acompte déjà versé l'est, cf. ci-dessus).</p>
+                <p className="text-xs text-slate-500">Informatif — carburant commandé pas encore livré. Le reste à payer n'est pas inclus dans le Capital.</p>
               </div>
             </div>
             <div className="text-right">
               <p className="text-2xl font-black tabular-nums text-sky-300">{fc(b.orders_full_cost)}</p>
-              <p className="text-xs text-slate-500">dont acompte versé {fc(b.orders_value)} · reste à payer {fc(b.orders_full_cost - b.orders_value)}</p>
+              <p className="text-xs text-slate-500">dont déjà payé {fc(b.orders_value)} · reste à payer {fc(b.orders_full_cost - b.orders_value)}</p>
             </div>
           </div>
         </Card>
@@ -75,7 +73,7 @@ export default function CapitalEvolution() {
           <dl className="space-y-1.5 text-sm">
             <Row label="Caisse FC" value={fc(cc.fc.caisse)} />
             <Row label="Valeur stock carburant" value={fc(cc.fc.stock)} />
-            <Row label="Acomptes commandes en cours" value={fc(cc.fc.orders)} />
+            <Row label="Commandes payées à livrer" value={fc(cc.fc.orders)} />
           </dl>
         </Card>
 

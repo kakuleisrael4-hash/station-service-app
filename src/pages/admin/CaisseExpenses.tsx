@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
-import { Wallet, Plus, Tag, PieChart as PieIcon, Receipt, Loader2, DollarSign, Banknote, PlusCircle, Trash2, UserMinus } from 'lucide-react';
+import { Wallet, Plus, Tag, PieChart as PieIcon, Receipt, Loader2, DollarSign, Banknote, PlusCircle, Trash2, Truck, UserMinus } from 'lucide-react';
 import { Card, SectionTitle, StatCard, EmptyState } from '@/components/ui';
 import ExpensesTable from '@/components/ExpensesTable';
 import { useData } from '@/context/DataContext';
 import { toast } from '@/components/Toaster';
-import { computeCaisse, expensesByCategory } from '@/lib/selectors';
-import { fc, usd, shortDate, todayISO, currentPeriod } from '@/lib/format';
+import { computeCaisse, expensesByCategory, orderCashOut } from '@/lib/selectors';
+import { fc, usd, liters, shortDate, todayISO, currentPeriod } from '@/lib/format';
+import { FUEL_LABEL } from '@/constants';
 import type { Currency } from '@/types';
 
 export default function CaisseExpenses() {
@@ -136,6 +137,26 @@ export default function CaisseExpenses() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* SORTIES CAISSE — FOURNISSEURS : déjà déduites dans computeCaisse. */}
+      {supplierOrders.length > 0 && (
+        <Card className="border-rose-400/20">
+          <SectionTitle icon={<Truck className="h-5 w-5" />} title="Sorties caisse — Commandes fournisseurs" subtitle="Payées à la commande, déjà déduites de la caisse ci-dessus" />
+          <div className="max-h-48 overflow-y-auto">
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-white/5">
+                {supplierOrders.filter((o) => orderCashOut(o) > 0).slice(0, 20).map((o) => (
+                  <tr key={o.id}>
+                    <td className="py-2 text-slate-400">{shortDate(o.order_date)}</td>
+                    <td className="py-2 text-slate-300">{o.supplier_name} : {liters(o.volume_l)} de {FUEL_LABEL[o.fuel]}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums text-rose-400">− {fc(orderCashOut(o))}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

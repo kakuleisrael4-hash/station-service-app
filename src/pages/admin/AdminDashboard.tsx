@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown } from 'lucide-react';
+import { Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser } from 'lucide-react';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import DashboardShell from '@/components/DashboardShell';
@@ -16,6 +16,7 @@ import CaisseExpenses from './CaisseExpenses';
 import Exchange from './Exchange';
 import Debts from './Debts';
 import Orders from './Orders';
+import Suppliers from './Suppliers';
 import Communiques from './Communiques';
 import SettingsPanel from './SettingsPanel';
 import SiteEditor from './SiteEditor';
@@ -27,7 +28,7 @@ import { useData } from '@/context/DataContext';
 import { stationRH } from '@/lib/selectors';
 import { fc, liters, shortDate, currentPeriod } from '@/lib/format';
 
-type Tab = 'communique' | 'rapport' | 'historique' | 'cloture' | 'carburant' | 'caisse' | 'change' | 'dettes' | 'commandes' | 'capital' | 'communiques' | 'exports' | 'site' | 'salaires' | 'parametres';
+type Tab = 'communique' | 'rapport' | 'historique' | 'cloture' | 'carburant' | 'caisse' | 'change' | 'dettes' | 'commandes' | 'fournisseurs' | 'capital' | 'communiques' | 'exports' | 'site' | 'salaires' | 'parametres';
 const NAV_GROUPS = [
   {
     label: '📊 Tableau de bord',
@@ -49,6 +50,7 @@ const NAV_GROUPS = [
       { id: 'change', label: 'Bureau de change', icon: <Repeat className="h-4 w-4" /> },
       { id: 'dettes', label: 'Dettes clients', icon: <HandCoins className="h-4 w-4" /> },
       { id: 'commandes', label: 'Commandes fournisseurs', icon: <Truck className="h-4 w-4" /> },
+      { id: 'fournisseurs', label: 'Fournisseurs', icon: <BookUser className="h-4 w-4" /> },
       { id: 'capital', label: 'Capital', icon: <Landmark className="h-4 w-4" /> },
     ],
   },
@@ -204,6 +206,7 @@ export default function AdminDashboard() {
       {tab === 'change' && <Exchange />}
       {tab === 'dettes' && <Debts />}
       {tab === 'commandes' && <Orders />}
+      {tab === 'fournisseurs' && <Suppliers />}
       {tab === 'capital' && <CapitalEvolution />}
       {tab === 'communiques' && <Communiques />}
       {tab === 'exports' && <ExportCenter />}
