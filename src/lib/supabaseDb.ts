@@ -6,7 +6,7 @@
 // =====================================================================
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppUser, PumpReading, Report } from '@/types';
-import type { NewDebtInput, NewExpenseInput, NewOrderInput, StationDB, StationData } from './db';
+import type { NewCashDebtInput, NewDebtInput, NewExpenseInput, NewOrderInput, StationDB, StationData } from './db';
 import { getSupabase } from './supabaseClient';
 import { DEFAULT_LANDING, normalizeLanding } from '@/constants';
 import { fileToBlob } from './files';
@@ -379,6 +379,16 @@ export function createSupabaseDb(url: string, key: string): StationDB {
     },
     async addDebt(input: NewDebtInput) {
       const { error } = await sb.from('debts').insert({ ...input, status: 'en_attente' });
+      if (error) throw new Error(error.message);
+    },
+    async addCashDebt({ amount_fc, amount_usd, ...rest }: NewCashDebtInput) {
+      const row = { ...rest, nature: 'caisse', status: 'en_attente' };
+      const rows = [{ ...row, currency: 'FC', total_amount: amount_fc }, { ...row, currency: 'USD', total_amount: amount_usd }].filter((r) => r.total_amount > 0);
+      const { error } = await sb.from('debts').insert(rows); // un seul envoi : tout ou rien
+      if (error) throw new Error(/'(nature|motif)' column/.test(error.message) ? "Cette fonction sera active après la mise à jour de la base (migration_dettes_caisse.sql)." : error.message);
+    },
+    async deleteCashDebt(id) {
+      const { error } = await sb.from('debts').delete().eq('id', id).eq('nature', 'caisse');
       if (error) throw new Error(error.message);
     },
     async addDebtPayment(debtId, amount, date) {

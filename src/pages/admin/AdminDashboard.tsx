@@ -50,7 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'caisse', label: 'Caisse & Dépenses', icon: <Receipt className="h-4 w-4" /> },
       { id: 'change', label: 'Bureau de change', icon: <Repeat className="h-4 w-4" /> },
-      { id: 'dettes', label: 'Dettes clients', icon: <HandCoins className="h-4 w-4" /> },
+      { id: 'dettes', label: 'Dettes', icon: <HandCoins className="h-4 w-4" /> },
       { id: 'commandes', label: 'Commandes', icon: <Truck className="h-4 w-4" /> },
       { id: 'fournisseurs', label: 'Fournisseurs', icon: <BookUser className="h-4 w-4" /> },
       { id: 'capital', label: 'Capital', icon: <Landmark className="h-4 w-4" /> },
@@ -92,8 +92,8 @@ const COMMANDS: CommandEntry[] = [
 
 export default function AdminDashboard() {
   const [tab, setTab] = useTab(TABS);
-  const { reports, pompistes, cisterns, settings, expenses, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, staffOperations, deleteReport, landing, updateLanding } = useData();
-  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges, staffOperations);
+  const { reports, pompistes, cisterns, settings, expenses, debts, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, staffOperations, deleteReport, landing, updateLanding } = useData();
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts);
   const waiting: Record<string, number> = {
     cloture: reports.filter((r) => r.status === 'valide' && !r.closed).length,
     carburant: lowCisterns(cisterns).length,

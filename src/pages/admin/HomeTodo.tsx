@@ -21,7 +21,7 @@ export default function HomeTodo({ onSelect }: { onSelect: (id: string) => void 
   if (asks.length) items.push({ id: 'personnel', icon: <Hourglass className="h-5 w-5" />, tone: 'bg-amber-500/15 text-amber-300', title: `${asks.length} demande${s(asks.length)} d'avance à traiter`, detail: asks.map((o) => `${o.staff_name} : ${money(o.amount, o.currency)}`).join(' · ') });
   if (low.length) items.push({ id: 'carburant', icon: <Droplets className="h-5 w-5" />, tone: 'bg-rose-500/15 text-rose-400', title: `${low.length} citerne${s(low.length)} presque vide${s(low.length)}`, detail: low.map((c) => `${c.name} : ${liters(c.current_l)}`).join(' · ') });
   if (orders.length) items.push({ id: 'commandes', icon: <Truck className="h-5 w-5" />, tone: 'bg-fuel-500/15 text-fuel-400', title: `${orders.length} commande${s(orders.length)} à recevoir`, detail: `${liters(orders.reduce((t, o) => t + o.volume_l, 0))} en attente de livraison` });
-  if (owed.length) items.push({ id: 'dettes', icon: <HandCoins className="h-5 w-5" />, tone: 'bg-sky-500/15 text-sky-400', title: `${owed.length} dette${s(owed.length)} client${s(owed.length)} à récupérer`, detail: [owedIn('FC') > 0 && fc(owedIn('FC')), owedIn('USD') > 0 && usd(owedIn('USD'))].filter(Boolean).join(' + ') });
+  if (owed.length) items.push({ id: 'dettes', icon: <HandCoins className="h-5 w-5" />, tone: 'bg-sky-500/15 text-sky-400', title: `${owed.length} dette${s(owed.length)} à récupérer`, detail: [owedIn('FC') > 0 && fc(owedIn('FC')), owedIn('USD') > 0 && usd(owedIn('USD'))].filter(Boolean).join(' + ') });
 
   return (
     <Card>

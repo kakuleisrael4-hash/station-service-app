@@ -329,7 +329,7 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
 
         {/* Créances clients (Dette) */}
         <Card>
-          <SectionTitle icon={<HandCoins className="h-5 w-5" />} title="Créances clients (Dette)" subtitle="Carburant donné à crédit — suivi ensuite dans l'onglet Dettes clients" right={<button onClick={addDebt} className="btn-ghost !py-1.5 !px-3"><Plus className="h-4 w-4" /> Ajouter</button>} />
+          <SectionTitle icon={<HandCoins className="h-5 w-5" />} title="Créances clients (Dette)" subtitle="Carburant donné à crédit — suivi ensuite dans l'onglet Dettes" right={<button onClick={addDebt} className="btn-ghost !py-1.5 !px-3"><Plus className="h-4 w-4" /> Ajouter</button>} />
           {f.debts.length === 0 && <p className="text-sm text-slate-500">Aucune créance.</p>}
           <div className="space-y-2">
             {f.debts.map((d) => (

@@ -4,6 +4,7 @@
 import type {
   CashEntry, Cistern, CurrencyExchange, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SalaryPayment, StaffOperation, Supplier, SupplierOrder,
 } from '@/types';
+import { FUEL_LABEL } from '@/constants';
 import { currentPeriod } from './format';
 
 const inPeriod = (r: Report, period: string) => r.report_date.startsWith(period) && r.status === 'valide';
@@ -202,6 +203,9 @@ export function debtPaid(debt: Debt, payments: DebtPayment[]): number {
   return payments.filter((p) => p.debt_id === debt.id).reduce((s, p) => s + p.amount, 0);
 }
 
+/** Origine d'une dette, en clair. */
+export const debtOrigin = (d: Debt) => (d.nature === 'caisse' ? 'Argent de caisse' : d.fuel ? FUEL_LABEL[d.fuel] : '');
+
 /** Reste dû sur une dette. */
 export function debtRemaining(debt: Debt, payments: DebtPayment[]): number {
   return Math.max(debt.total_amount - debtPaid(debt, payments), 0);
@@ -240,6 +244,7 @@ export interface CaisseBalance {
  * Caisse à DOUBLE COMPARTIMENT (FC + USD).
  *   - FC : billets FC des ventes + remboursements FC + change reçu − dépenses FC hors-rapport − fournisseurs
  *   - USD : dollars encaissés au billetage + remboursements USD + change reçu − dépenses USD hors-rapport
+ *   Les dettes de caisse (argent prêté) sortent du compartiment de leur devise.
  *   Total_Caisse_FC = Solde_FC + Solde_USD × Taux_du_jour.
  * (Les dépenses d'un rapport sont déjà déduites dans son billetage / total_a_remettre.
  *  Le bureau de change TRANSFÈRE entre compartiments — neutre sur total_fc au taux
@@ -251,10 +256,11 @@ export function computeCaisse(
   debtPayments: DebtPayment[],
   orders: SupplierOrder[],
   taux: number,
-  cashEntries: CashEntry[] = [],
-  salaryPayments: SalaryPayment[] = [],
-  exchanges: CurrencyExchange[] = [],
-  staffOps: StaffOperation[] = [],
+  cashEntries: CashEntry[],
+  salaryPayments: SalaryPayment[],
+  exchanges: CurrencyExchange[],
+  staffOps: StaffOperation[],
+  debts: Debt[],
 ): CaisseBalance {
   // Caisse = uniquement les rapports CLÔTURÉS (reconnaissance financière à la clôture).
   const valides = reports.filter((r) => r.status === 'valide' && r.closed);
@@ -279,8 +285,10 @@ export function computeCaisse(
   const exchUsdDelta = fcToUsd.reduce((s, e) => s + e.amount_to, 0) - usdToFc.reduce((s, e) => s + e.amount, 0);
   // Personnel : avances versées (−) et remboursements reçus (+). Une demande en attente ne compte pas.
   const perso = (c: string) => staffOps.filter((o) => o.status === 'accordee' && o.currency === c).reduce((s, o) => s + o.amount * o.caisse, 0);
-  const fc = salesFC + payFC + apportFC + exchFcDelta + perso('FC') - expFC - fournisseurs - salaireFC;
-  const usd = salesUSD + payUSD + apportUSD + exchUsdDelta + perso('USD') - expUSD - salaireUSD;
+  // Dettes de caisse : l'argent prêté est sorti ; ses remboursements sont dans payFC / payUSD.
+  const prete = (c: string) => debts.filter((d) => d.nature === 'caisse' && d.currency === c).reduce((s, d) => s + d.total_amount, 0);
+  const fc = salesFC + payFC + apportFC + exchFcDelta + perso('FC') - prete('FC') - expFC - fournisseurs - salaireFC;
+  const usd = salesUSD + payUSD + apportUSD + exchUsdDelta + perso('USD') - prete('USD') - expUSD - salaireUSD;
   return { fc, usd, total_fc: fc + usd * taux };
 }
 
@@ -347,12 +355,13 @@ export function computeCapital(
   orders: SupplierOrder[],
   taux: number,
   buyPrices: { super: number; gasoil: number },
-  cashEntries: CashEntry[] = [],
-  salaryPayments: SalaryPayment[] = [],
-  exchanges: CurrencyExchange[] = [],
-  staffOps: StaffOperation[] = [],
+  cashEntries: CashEntry[],
+  salaryPayments: SalaryPayment[],
+  exchanges: CurrencyExchange[],
+  staffOps: StaffOperation[],
+  debts: Debt[],
 ): CapitalBreakdown {
-  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps).total_fc;
+  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps, debts).total_fc;
   const sv = stockValue(cisterns, buyPrices);
   const ov = pendingOrdersValue(orders);
   const ofc = pendingOrdersFullCost(orders);
@@ -403,12 +412,13 @@ export function capitalByCurrency(
   orders: SupplierOrder[],
   taux: number,
   buyPrices: { super: number; gasoil: number },
-  cashEntries: CashEntry[] = [],
-  salaryPayments: SalaryPayment[] = [],
-  exchanges: CurrencyExchange[] = [],
-  staffOps: StaffOperation[] = [],
+  cashEntries: CashEntry[],
+  salaryPayments: SalaryPayment[],
+  exchanges: CurrencyExchange[],
+  staffOps: StaffOperation[],
+  debts: Debt[],
 ): CapitalByCurrency {
-  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps);
+  const caisse = computeCaisse(reports, expenses, debtPayments, orders, taux, cashEntries, salaryPayments, exchanges, staffOps, debts);
   const stock = stockValue(cisterns, buyPrices);
   const orders_ = pendingOrdersValue(orders);
   const usdTotal = caisse.usd;

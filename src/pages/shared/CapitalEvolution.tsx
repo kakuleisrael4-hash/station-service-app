@@ -7,11 +7,11 @@ import { computeCapital, capitalByCurrency, salesByFuel } from '@/lib/selectors'
 import { fc, usd, liters, shortDate, fullDate } from '@/lib/format';
 
 export default function CapitalEvolution() {
-  const { reports, cisterns, expenses, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, staffOperations, capitalHistory, settings } = useData();
+  const { reports, cisterns, expenses, debts, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, staffOperations, capitalHistory, settings } = useData();
   const taux = settings.taux_journalier;
   const buyPrices = { super: settings.essence_buy_price, gasoil: settings.gasoil_buy_price };
-  const b = computeCapital(reports, cisterns, expenses, debtPayments, supplierOrders, taux, buyPrices, cashEntries, salaryPayments, currencyExchanges, staffOperations);
-  const cc = capitalByCurrency(reports, cisterns, expenses, debtPayments, supplierOrders, taux, buyPrices, cashEntries, salaryPayments, currencyExchanges, staffOperations);
+  const b = computeCapital(reports, cisterns, expenses, debtPayments, supplierOrders, taux, buyPrices, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts);
+  const cc = capitalByCurrency(reports, cisterns, expenses, debtPayments, supplierOrders, taux, buyPrices, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts);
   const sales = salesByFuel(reports);
 
   // On s'assure que le dernier point reflète le capital courant calculé.
@@ -23,7 +23,7 @@ export default function CapitalEvolution() {
         <SectionTitle icon={<Landmark className="h-5 w-5" />} title="Évolution du Capital" subtitle="Santé financière globale de la station" />
         <div className="rounded-xl bg-white/[0.03] px-4 py-3 text-sm text-slate-300 ring-1 ring-white/10">
           <span className="font-semibold text-energy-300">Capital</span> = Argent en Caisse + Valeur Stock Carburant + Commandes payées, pas encore livrées
-          <span className="ml-1 text-slate-500">(hors dettes clients, suivies séparément)</span>
+          <span className="ml-1 text-slate-500">(hors dettes à récupérer, suivies séparément)</span>
         </div>
       </Card>
 

@@ -11,9 +11,9 @@ import { FUEL_LABEL, STAFF_OP } from '@/constants';
 import type { Currency } from '@/types';
 
 export default function CaisseExpenses() {
-  const { reports, expenses, expenseCategories, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, staffOperations, pompistes, settings, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addExpenseCategory, deleteExpenseCategory } = useData();
+  const { reports, expenses, expenseCategories, debts, debtPayments, supplierOrders, cashEntries, currencyExchanges, salaryPayments, staffOperations, pompistes, settings, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addExpenseCategory, deleteExpenseCategory } = useData();
   const taux = settings.taux_journalier;
-  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges, staffOperations);
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts);
   const period = currentPeriod();
   const monthExp = expenses.filter((e) => e.date.startsWith(period)).reduce((s, e) => s + e.amount_fc, 0);
   const byCat = expensesByCategory(expenses, expenseCategories);
@@ -155,6 +155,26 @@ export default function CaisseExpenses() {
                     <td className="py-2 text-slate-400">{shortDate(o.date)}</td>
                     <td className="py-2 text-slate-300">{STAFF_OP[o.kind].label} : {o.staff_name}</td>
                     <td className={`py-2 text-right font-semibold tabular-nums ${o.caisse < 0 ? 'text-rose-400' : 'text-energy-400'}`}>{o.caisse < 0 ? '−' : '+'} {money(o.amount, o.currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* ARGENT PRÊTÉ : déjà déduit dans computeCaisse. */}
+      {debts.some((d) => d.nature === 'caisse') && (
+        <Card className="border-rose-400/20">
+          <SectionTitle icon={<HandCoins className="h-5 w-5" />} title="Sorties caisse — Argent prêté" subtitle="Déjà déduit de la caisse ci-dessus. Remboursements et suppression dans la page Dettes." />
+          <div className="max-h-48 overflow-y-auto">
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-white/5">
+                {debts.filter((d) => d.nature === 'caisse').slice(0, 20).map((d) => (
+                  <tr key={d.id}>
+                    <td className="py-2 text-slate-400">{shortDate(d.date)}</td>
+                    <td className="py-2 text-slate-300">{d.client_name}{d.motif ? ` : ${d.motif}` : ''}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums text-rose-400">− {money(d.total_amount, d.currency)}</td>
                   </tr>
                 ))}
               </tbody>

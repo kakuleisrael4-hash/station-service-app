@@ -14,7 +14,7 @@ import { computeCapital, findSupplier, resteApresPaie } from './selectors';
 import { fileToDataUrl, fileToRawDataUrl } from './files';
 import { currentPeriod, monthLabel, todayISO } from './format';
 import { CISTERNS_DEF, DEFAULT_EXPENSE_CATEGORIES, DEFAULT_LANDING, DEFAULT_SETTINGS, PUMPS } from '@/constants';
-import type { NewCashInput, NewDebtInput, NewExchangeInput, NewExpenseInput, NewOrderInput, NewPompisteInput, SalaryPaymentInput, StationDB, StationData } from './db';
+import type { NewCashDebtInput, NewCashInput, NewDebtInput, NewExchangeInput, NewExpenseInput, NewOrderInput, NewPompisteInput, SalaryPaymentInput, StationDB, StationData } from './db';
 
 const STORE_KEY = 'kkcoil.store.v13';
 const SESSION_KEY = 'kkcoil.session.v11';
@@ -122,7 +122,7 @@ function rollbackReportImpacts(r: Report) {
 /** Recalcule et upsert le point de capital du jour. */
 function snapshotCapital() {
   const buyPrices = { super: store.settings.essence_buy_price, gasoil: store.settings.gasoil_buy_price };
-  const b = computeCapital(store.reports, store.cisterns, store.expenses, store.debtPayments, store.supplierOrders, store.settings.taux_journalier, buyPrices, store.cashEntries, store.salaryPayments, store.currencyExchanges, store.staffOperations);
+  const b = computeCapital(store.reports, store.cisterns, store.expenses, store.debtPayments, store.supplierOrders, store.settings.taux_journalier, buyPrices, store.cashEntries, store.salaryPayments, store.currencyExchanges, store.staffOperations, store.debts);
   const date = todayISO();
   const point: CapitalPoint = { date, ...b };
   const idx = store.capitalHistory.findIndex((p) => p.date === date);
@@ -400,6 +400,19 @@ export const mockDb: StationDB = {
   },
   async addDebt(input: NewDebtInput) {
     store.debts = [{ id: uid(), client_name: input.client_name, phone: input.phone, fuel: input.fuel, liters: input.liters, total_amount: input.total_amount, currency: input.currency, date: input.date, status: 'en_attente', created_at: new Date().toISOString() }, ...store.debts];
+    snapshotCapital();
+    emit();
+  },
+  async addCashDebt({ amount_fc, amount_usd, ...rest }: NewCashDebtInput) {
+    const rows = ([['FC', amount_fc], ['USD', amount_usd]] as const).filter(([, a]) => a > 0);
+    store.debts = [...rows.map(([currency, total_amount]) => ({ id: uid(), ...rest, nature: 'caisse' as const, fuel: null, liters: 0, total_amount, currency, status: 'en_attente' as const, created_at: new Date().toISOString() })), ...store.debts];
+    snapshotCapital();
+    emit();
+  },
+  async deleteCashDebt(id) {
+    if (store.debts.find((d) => d.id === id)?.nature !== 'caisse') return;
+    store.debts = store.debts.filter((d) => d.id !== id);
+    store.debtPayments = store.debtPayments.filter((p) => p.debt_id !== id);
     snapshotCapital();
     emit();
   },

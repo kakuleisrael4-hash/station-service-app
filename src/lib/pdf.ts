@@ -15,7 +15,7 @@
 import type { Cistern, DailyClosing, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SupplierOrder } from '@/types';
 import { STATION, FUEL_LABEL, pumpById } from '@/constants';
 import { fc, usd, liters, fullDate, todayISO } from './format';
-import { debtPaid, debtRemaining, payrollOf } from './selectors';
+import { debtOrigin, debtPaid, debtRemaining, payrollOf } from './selectors';
 
 const GREEN: [number, number, number] = [16, 185, 129];
 const DARK: [number, number, number] = [11, 16, 30];
@@ -363,11 +363,11 @@ export async function exportDebtsPDF(debts: Debt[], payments: DebtPayment[], opt
   autoTable(doc, {
     ...baseTable(),
     startY: HEADER_H + 8,
-    head: [['Client', 'Tél.', 'Carburant', 'Total', 'Payé', 'Reste', 'Statut']],
+    head: [['Nom', 'Tél.', 'Origine', 'Total', 'Payé', 'Reste', 'Statut']],
     body: debts.map((d) => {
       const paid = debtPaid(d, payments), rem = debtRemaining(d, payments);
       return [
-        d.client_name, d.phone ?? '', `${FUEL_LABEL[d.fuel]} · ${liters(d.liters)}`,
+        d.client_name, d.phone ?? '', d.nature === 'caisse' ? [debtOrigin(d), d.motif].filter(Boolean).join(' · ') : `${debtOrigin(d)} · ${liters(d.liters)}`,
         money(d.total_amount, d.currency), money(paid, d.currency), money(rem, d.currency),
         d.status === 'soldee' ? 'Soldée' : 'En attente',
       ];

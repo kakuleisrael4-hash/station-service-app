@@ -88,6 +88,15 @@ export interface NewDebtInput {
   currency: Currency;
   date: string;
 }
+/** Argent prélevé dans la caisse et à rembourser, en FC et/ou en USD. */
+export interface NewCashDebtInput {
+  client_name: string;
+  phone: string;
+  motif: string;
+  amount_fc: number;
+  amount_usd: number;
+  date: string;
+}
 export interface NewOrderInput {
   supplier_name: string;
   fuel: FuelType;
@@ -185,6 +194,11 @@ export interface StationDB {
   /** Annule un échange (rollback) ; réajuste caisse. */
   deleteCurrencyExchange(id: string): Promise<void>;
   addDebt(input: NewDebtInput): Promise<void>;
+  /** Prélèvement à rembourser : sort aussitôt de la caisse. Une dette par
+   *  devise, car chacune se rembourse dans la sienne. */
+  addCashDebt(input: NewCashDebtInput): Promise<void>;
+  /** Supprime une dette de caisse et ses remboursements ; la caisse suit. */
+  deleteCashDebt(id: string): Promise<void>;
   addDebtPayment(debtId: string, amount: number, date: string): Promise<void>;
   /** Crée une commande : son prix total sort aussitôt de la caisse et le
    *  fournisseur rejoint le répertoire s'il est nouveau. */

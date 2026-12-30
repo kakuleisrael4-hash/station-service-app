@@ -228,7 +228,9 @@ export interface Debt {
   id: string;
   client_name: string;
   phone?: string | null;
-  fuel: FuelType;
+  nature?: 'carburant' | 'caisse'; // 'caisse' = argent prélevé dans la caisse ; absent = carburant
+  motif?: string;
+  fuel: FuelType | null; // null pour une dette de caisse
   liters: number;
   total_amount: number; // dans la devise de la dette
   currency: Currency;

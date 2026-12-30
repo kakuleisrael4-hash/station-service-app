@@ -10,8 +10,8 @@ import { fc, liters, fullDate, todayISO } from '@/lib/format';
 import type { FuelType } from '@/types';
 
 export default function Orders() {
-  const { supplierOrders: orders, suppliers, cisterns, reports, expenses, debtPayments, cashEntries, salaryPayments, currencyExchanges, staffOperations, settings, createSupplierOrder: createOrder, deliverOrder, deleteOrder } = useData();
-  const caisseFc = computeCaisse(reports, expenses, debtPayments, orders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges, staffOperations).fc;
+  const { supplierOrders: orders, suppliers, cisterns, reports, expenses, debts, debtPayments, cashEntries, salaryPayments, currencyExchanges, staffOperations, settings, createSupplierOrder: createOrder, deliverOrder, deleteOrder } = useData();
+  const caisseFc = computeCaisse(reports, expenses, debtPayments, orders, settings.taux_journalier, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts).fc;
 
   const firstOf = (fuel: string) => cisterns.find((c) => c.fuel === fuel)?.id ?? '';
   const [form, setForm] = useState({ supplier_name: '', fuel: 'super', cistern_id: firstOf('super'), volume_l: '', purchase_price: '', order_date: todayISO() });

@@ -5,7 +5,7 @@
 import { getDb, type StationData } from './db';
 import type { Attachment } from '@/types';
 import { FUEL_LABEL, STAFF_OP } from '@/constants';
-import { debtPaid, debtRemaining, orderCashOut, supplierStats } from './selectors';
+import { debtOrigin, debtPaid, debtRemaining, orderCashOut, supplierStats } from './selectors';
 import { currentPeriod, monthLabel } from './format';
 import { exportClosingPDF, exportPayslipPDF, exportReportPDF, exportTablePDF, type PdfFile } from './pdf';
 import { buildXlsx, type Sheet } from './xlsx';
@@ -98,10 +98,10 @@ const DEFS: Def<any>[] = [
     row: (e) => { const out = e.direction === 'usd_to_fc'; return [day(e.date), out ? 'USD vers FC' : 'FC vers USD', out ? e.amount : e.amount_to, out ? e.amount_to : e.amount, e.rate, e.motif]; },
   }),
   def({
-    id: 'dettes', label: 'Dettes clients', group: 'Finances',
-    cols: [['Date', 'date', 10], ['Client', 'text', 20], ['Téléphone', 'text', 14], ['Carburant', 'text', 10], ['Litres', 'l', 10], ['Devise', 'text', 7], ['Total', 'num', 13], ['Payé', 'num', 13], ['Reste', 'num', 13], ['Statut', 'text', 11]],
+    id: 'dettes', label: 'Dettes', group: 'Finances',
+    cols: [['Date', 'date', 10], ['Nom', 'text', 20], ['Téléphone', 'text', 14], ['Origine', 'text', 15], ['Motif', 'text', 18], ['Litres', 'l', 10], ['Devise', 'text', 7], ['Total', 'num', 13], ['Payé', 'num', 13], ['Reste', 'num', 13], ['Statut', 'text', 11]],
     items: (d) => d.debts, date: (x) => x.date,
-    row: (x, d) => [day(x.date), x.client_name, x.phone, FUEL_LABEL[x.fuel], x.liters, x.currency, x.total_amount, debtPaid(x, d.debtPayments), debtRemaining(x, d.debtPayments), x.status === 'soldee' ? 'Soldée' : 'En attente'],
+    row: (x, d) => [day(x.date), x.client_name, x.phone, debtOrigin(x), x.motif, x.nature === 'caisse' ? null : x.liters, x.currency, x.total_amount, debtPaid(x, d.debtPayments), debtRemaining(x, d.debtPayments), x.status === 'soldee' ? 'Soldée' : 'En attente'],
   }),
   def({
     id: 'remboursements', label: 'Remboursements de dettes', group: 'Finances',

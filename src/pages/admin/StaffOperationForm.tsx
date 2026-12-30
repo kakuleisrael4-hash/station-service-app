@@ -9,7 +9,7 @@ import type { Currency, StaffOpKind } from '@/types';
 
 /** Avance, manquant ou remboursement d'un employé. */
 export default function StaffOperationForm({ staffId, onDone }: { staffId?: string; onDone: () => void }) {
-  const { pompistes, settings, reports, expenses, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, staffOperations, addStaffOperation } = useData();
+  const { pompistes, settings, reports, expenses, debts, debtPayments, supplierOrders, cashEntries, salaryPayments, currencyExchanges, staffOperations, addStaffOperation } = useData();
   const taux = settings.taux_journalier;
   const [f, setF] = useState({ staff_id: staffId ?? '', kind: 'avance' as StaffOpKind, currency: 'FC' as Currency, amount: '', date: todayISO(), motif: '', pending: false, from_cash: false });
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,7 @@ export default function StaffOperationForm({ staffId, onDone }: { staffId?: stri
   const amount = parseFloat(f.amount) || 0;
   const pending = f.kind === 'avance' && f.pending;
   const owed = !p ? 0 : short ? p.cumul_manquants_mois : currency === 'USD' ? p.cumul_avances_usd : p.cumul_avances_fc;
-  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges, staffOperations);
+  const caisse = computeCaisse(reports, expenses, debtPayments, supplierOrders, taux, cashEntries, salaryPayments, currencyExchanges, staffOperations, debts);
   const out = (f.kind === 'avance' && !pending) || (f.kind === 'manquant' && f.from_cash);
   const available = currency === 'USD' ? caisse.usd : caisse.fc;
   const net = p ? payrollOf(p, taux) : null;
