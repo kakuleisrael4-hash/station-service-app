@@ -159,28 +159,30 @@ export async function exportReportPDF(report: Report, pompisteName: string, opts
   doc.setFont('helvetica', 'bold');
   doc.text(`Pompiste : ${pompisteName}`, MARGIN, HEADER_H + 10);
 
-  // ---- Détail des 4 pompes (largeurs fixes : 30+26+28+28+30+40 = 182) ----
+  // ---- Détail des 4 pompes (34+25+25+20+22+22+34 = 182) : fermeture − ouverture − retour = vendu, × prix = montant ----
   autoTable(doc, {
     ...baseTable(),
     startY: HEADER_H + 16,
-    head: [['Pompe', 'Carburant', 'Index ouv.', 'Index ferm.', 'Litrage', 'Montant']],
+    head: [['Pompe', 'Index ouv.', 'Index ferm.', 'Retour', 'Vendu', 'Prix/L', 'Montant']],
     body: report.pump_readings.map((pr) => {
       const p = pumpById(pr.pump_id);
       return [
         p?.label ?? pr.pump_id,
-        FUEL_LABEL[pr.fuel].toUpperCase(),
         pr.index_open.toLocaleString('fr-FR'),
         pr.index_close.toLocaleString('fr-FR'),
+        pr.rc_liters > 0 ? `− ${liters(pr.rc_liters)}` : '—',
         liters(pr.litrage),
+        fc(pr.unit_price),
         fc(pr.montant),
       ];
     }),
     headStyles: { fillColor: GREEN, textColor: DARK },
     styles: { ...baseTable().styles, fontSize: 9 },
     columnStyles: {
-      0: { cellWidth: 30 }, 1: { cellWidth: 26 },
-      2: { cellWidth: 28, halign: 'right' }, 3: { cellWidth: 28, halign: 'right' },
-      4: { cellWidth: 30, halign: 'right' }, 5: { cellWidth: 40, halign: 'right' },
+      0: { cellWidth: 34 },
+      1: { cellWidth: 25, halign: 'right' }, 2: { cellWidth: 25, halign: 'right' },
+      3: { cellWidth: 20, halign: 'right' }, 4: { cellWidth: 22, halign: 'right' },
+      5: { cellWidth: 22, halign: 'right' }, 6: { cellWidth: 34, halign: 'right' },
     },
   });
 
@@ -214,7 +216,8 @@ export async function exportReportPDF(report: Report, pompisteName: string, opts
     ['− Manquant', fc(report.manquant)],
     ['TOTAL À REMETTRE (Y)', fc(report.total_a_remettre)],
     ['Billetage encaissé (X)', fc(report.total_encaisse)],
-    ['Écart (X − Y)', fc(report.ecart)],
+    ...(Math.abs(report.montant_ecart - report.ecart) >= 1 ? [['Écart constaté au comptage', fc(report.montant_ecart)] as [string, string]] : []),
+    [report.decision_imputation === 'debit_salaire' ? 'Écart après retenue sur salaire' : 'Écart (X − Y)', fc(report.ecart)],
     ['Décision écart', report.decision_imputation === 'tolere' ? 'Toléré (perte sèche)' : report.decision_imputation === 'debit_salaire' ? 'Déduit du salaire' : '—'],
     ['Évaluation admin', report.final_stars ? `${report.final_stars} étoile${report.final_stars > 1 ? 's' : ''} sur 5` : 'Non notée'],
   ];
@@ -248,7 +251,7 @@ export async function exportReportPDF(report: Report, pompisteName: string, opts
 //  CLÔTURE JOURNALIÈRE (A4 PAYSAGE — 269 mm utiles : 8 colonnes à l'aise)
 // =====================================================================
 export async function exportClosingPDF(closing: DailyClosing, reports: Report[], nameOf: (id: string | null) => string, opts?: PdfOpts): Promise<PdfFile> {
-  const meta: DocMeta = { title: 'CLÔTURE JOURNALIÈRE', subtitle: fullDate(closing.closed_at) };
+  const meta: DocMeta = { title: 'CLÔTURE JOURNALIÈRE', subtitle: fullDate(closing.date) };
   const { doc, autoTable } = await newDoc('l');
   const totalDepenses = reports.reduce((s, r) => s + (r.total_depenses || 0), 0);
 
@@ -305,7 +308,7 @@ export async function exportClosingPDF(closing: DailyClosing, reports: Report[],
   });
 
   finalize(doc, meta);
-  return output(doc, `cloture_${closing.closed_at.slice(0, 10)}.pdf`, opts);
+  return output(doc, `cloture_${closing.date}.pdf`, opts);
 }
 
 // =====================================================================

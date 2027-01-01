@@ -6,11 +6,12 @@
 //  les comptes de connexion sont créés. L'admin saisit le reste.
 // =====================================================================
 import type {
-  AppUser, CapitalPoint, Cistern, LandingContent, Notification, PompisteProfile,
+  AppUser, CapitalPoint, Cistern, DailyClosing, LandingContent, Notification, PompisteProfile,
   Report, Role, Settings, StaffOperation,
 } from '@/types';
 import { computeReport, expenseFC } from './calc';
 import { computeCapital, findSupplier, resteApresPaie } from './selectors';
+import { planClosing } from './stock';
 import { fileToDataUrl, fileToRawDataUrl } from './files';
 import { currentPeriod, monthLabel, todayISO } from './format';
 import { CISTERNS_DEF, DEFAULT_EXPENSE_CATEGORIES, DEFAULT_LANDING, DEFAULT_SETTINGS, PUMPS } from '@/constants';
@@ -48,7 +49,7 @@ function seed(): StationData {
   const pumps = PUMPS.map((p) => ({ ...p }));
   // Citernes VIDES au départ : l'admin enregistre le niveau réel (relevé physique
   // avec « ajuster », ou première livraison fournisseur). Capacités dans Paramètres.
-  const cisterns: Cistern[] = CISTERNS_DEF.map((c) => ({ ...c, current_l: 0, updated_at: now }));
+  const cisterns: Cistern[] = CISTERNS_DEF.map((c) => ({ ...c, current_l: 0, fond_l: 0, updated_at: now }));
 
   const expenseCategories = DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ ...c }));
   const settings: Settings = { ...DEFAULT_SETTINGS, updated_at: now };
@@ -59,7 +60,7 @@ function seed(): StationData {
     users, pompistes, reports: [], cisterns, pumps, fuelMovements: [],
     expenseCategories, expenses: [], debts: [], debtPayments: [], supplierOrders: [], suppliers: [],
     cashEntries: [], currencyExchanges: [], dailyClosings: [], capitalHistory: [], stockLogs: [], announcements: [], settings, landing,
-    notifications, salaryHistory: [], salaryPayments: [], staffOperations: [], staffDetails: [], staffReady: true,
+    notifications, salaryHistory: [], salaryPayments: [], staffOperations: [], staffDetails: [], fondReady: true, staffReady: true,
   };
 }
 
@@ -78,7 +79,8 @@ function load(): StationData {
       const parsed = JSON.parse(raw) as StationData;
       const complete = REQUIRED_KEYS.every((k) => parsed[k] != null);
       if (complete) return {
-        ...parsed, suppliers: parsed.suppliers ?? [], staffOperations: parsed.staffOperations ?? [], staffDetails: parsed.staffDetails ?? [], staffReady: true,
+        ...parsed, suppliers: parsed.suppliers ?? [], staffOperations: parsed.staffOperations ?? [], staffDetails: parsed.staffDetails ?? [], fondReady: true, staffReady: true,
+        cisterns: parsed.cisterns.map((c) => ({ ...c, fond_l: c.fond_l ?? 0 })),
         pompistes: parsed.pompistes.map((p) => ({ ...p, poste: p.poste ?? 'Pompiste', cumul_avances_fc: p.cumul_avances_fc ?? 0, cumul_avances_usd: p.cumul_avances_usd ?? 0 })),
         salaryPayments: parsed.salaryPayments.map((p) => ({ ...p, avance_retenue_fc: p.avance_retenue_fc ?? 0, avance_retenue_usd: p.avance_retenue_usd ?? 0, avance_reportee_fc: p.avance_reportee_fc ?? 0, avance_reportee_usd: p.avance_reportee_usd ?? 0 })),
       };
@@ -110,13 +112,27 @@ function rollbackReportImpacts(r: Report) {
     .forEach((m) => byCistern.set(m.cistern_id, (byCistern.get(m.cistern_id) ?? 0) + m.volume_l));
   byCistern.forEach((vol, cid) => {
     const cit = store.cisterns.find((c) => c.id === cid);
-    if (cit && vol > 0) { cit.current_l = Math.min(cit.capacity_l, cit.current_l + vol); cit.updated_at = now; }
+    if (cit && vol > 0) { cit.current_l += vol; cit.updated_at = now; }
   });
   store.fuelMovements = store.fuelMovements.filter((m) => !(m.ref_id === r.id && m.source === 'rapport'));
   if (r.manquant > 0) {
     const pp = store.pompistes.find((p) => p.id === r.pompiste_id);
     if (pp) pp.cumul_manquants_mois = Math.max(0, pp.cumul_manquants_mois - r.manquant);
   }
+}
+
+function closingTotals(reps: Report[]) {
+  const sum = (f: (r: Report) => number) => reps.reduce((s, r) => s + f(r), 0);
+  return {
+    report_ids: reps.map((r) => r.id), report_count: reps.length,
+    total_super_l: sum((r) => r.essence_litrage), total_gasoil_l: sum((r) => r.gasoil_litrage), total_volume_l: sum((r) => r.essence_litrage + r.gasoil_litrage),
+    total_encaisse: sum((r) => r.total_encaisse), total_benefice: sum((r) => r.benefice),
+  };
+}
+
+/** Rebranche les pompes que cette clôture avait changées de citerne. */
+function undoSwitches(d: DailyClosing) {
+  store.pumps.forEach((p) => { const b = d.bascule?.find((x) => x.pump_id === p.id && x.to === p.cistern_id); if (b) p.cistern_id = b.from; });
 }
 
 /** Recalcule et upsert le point de capital du jour. */
@@ -174,13 +190,15 @@ export const mockDb: StationDB = {
   async loadAll() { return clone(store); },
 
   async createReport(draft, author) {
+    const known = store.reports.find((r) => r.id === draft.id);
+    if (known) return clone(known);
     const c = computeReport(draft, {
       pumps: store.pumps,
-      prices: { super: store.settings.essence_price, gasoil: store.settings.gasoil_price },
+      prices: draft.prices ?? { super: store.settings.essence_price, gasoil: store.settings.gasoil_price },
       buyPrices: { super: store.settings.essence_buy_price, gasoil: store.settings.gasoil_buy_price },
     });
     const report: Report = {
-      id: uid(), pompiste_id: draft.pompiste_id, author_id: author.id, report_date: draft.report_date,
+      id: draft.id, pompiste_id: draft.pompiste_id, author_id: author.id, report_date: draft.report_date,
       pump_readings: c.pumps, manquant: draft.manquant, taux_journalier: draft.taux_journalier,
       total_usd: draft.total_usd, billetage: draft.billetage,
       expenses: draft.expenses.map((e) => ({ ...e, amount_fc: expenseFC(e, draft.taux_journalier) })),
@@ -199,7 +217,7 @@ export const mockDb: StationDB = {
     // Dépenses du rapport -> journal central (avec report_id)
     if (draft.expenses.length) {
       store.expenses = [
-        ...draft.expenses.map((e) => ({ ...e, amount_fc: expenseFC(e, draft.taux_journalier), report_id: report.id, created_at: new Date().toISOString() })),
+        ...draft.expenses.map((e) => ({ ...e, amount_fc: expenseFC(e, draft.taux_journalier), report_id: report.id, date: draft.report_date, created_at: new Date().toISOString() })),
         ...store.expenses,
       ];
     }
@@ -223,25 +241,24 @@ export const mockDb: StationDB = {
     return clone(report);
   },
 
-  async closeDay(reportIds) {
+  async closeDay(reportIds, date, relay) {
+    if (date > todayISO()) throw new Error('La date de clôture ne peut pas être dans le futur.');
     const ids = new Set(reportIds);
-    const targets = store.reports.filter((r) => ids.has(r.id) && r.status === 'valide' && !r.closed);
+    const targets = store.reports.filter((r) => ids.has(r.id) && r.status === 'valide' && !r.closed)
+      .sort((a, b) => a.report_date.localeCompare(b.report_date) || a.created_at.localeCompare(b.created_at));
     if (targets.length === 0) return;
     const now = new Date().toISOString();
-    let superL = 0, gasL = 0, encaisse = 0, benef = 0;
+    const nameOf = (id: string) => store.cisterns.find((c) => c.id === id)?.name ?? id;
+    const plan = planClosing(targets, store.cisterns, store.pumps, relay);
+    const moves = plan.exits.map((e) => ({
+      id: uid(), cistern_id: e.cistern_id, kind: 'sortie' as const, volume_l: e.volume, source: 'rapport' as const, ref_id: e.report_id,
+      label: `Clôture rapport ${targets.find((r) => r.id === e.report_id)!.report_date}${e.cistern_id !== e.from ? ` — suite de ${nameOf(e.from)} (fond de cuve)` : ''}${e.missing > 0 ? ` — stock insuffisant (vendu : ${e.sold} L)` : ''}`,
+      created_at: now,
+    }));
+    store.fuelMovements = [...moves.reverse(), ...store.fuelMovements];
+    store.cisterns.forEach((c) => { if (c.current_l !== plan.levels[c.id]) { c.current_l = plan.levels[c.id]; c.updated_at = now; } });
+    store.pumps.forEach((p) => { p.cistern_id = plan.switches.find((s) => s.pump_id === p.id)?.to ?? p.cistern_id; });
     for (const report of targets) {
-      // Décrément des citernes par pompe + mouvements de sortie
-      const sortieByCistern = new Map<string, number>();
-      report.pump_readings.forEach((pr) => sortieByCistern.set(pr.cistern_id, (sortieByCistern.get(pr.cistern_id) ?? 0) + pr.litrage));
-      sortieByCistern.forEach((vol, cistern_id) => {
-        const cit = store.cisterns.find((x) => x.id === cistern_id);
-        if (cit && vol > 0) {
-          const out = Math.min(vol, Math.max(cit.current_l, 0));
-          cit.current_l -= out;
-          cit.updated_at = now;
-          store.fuelMovements = [{ id: uid(), cistern_id, kind: 'sortie', volume_l: out, source: 'rapport', ref_id: report.id, label: `Clôture — rapport ${report.report_date}${out < vol ? ` — stock insuffisant (vendu : ${vol} L)` : ''}`, created_at: now }, ...store.fuelMovements];
-        }
-      });
       // Impact RH (manquant)
       if (report.manquant > 0) {
         const pp = store.pompistes.find((p) => p.id === report.pompiste_id);
@@ -252,15 +269,15 @@ export const mockDb: StationDB = {
       }
       report.closed = true;
       report.closed_at = now;
-      superL += report.essence_litrage; gasL += report.gasoil_litrage;
-      encaisse += report.total_encaisse; benef += report.benefice;
     }
-    store.dailyClosings = [{
-      id: uid(), date: todayISO(), report_ids: targets.map((r) => r.id), report_count: targets.length,
-      total_super_l: superL, total_gasoil_l: gasL, total_volume_l: superL + gasL,
-      total_encaisse: encaisse, total_benefice: benef, closed_by: 'u-admin', closed_at: now,
-    }, ...store.dailyClosings];
+    store.dailyClosings = [{ id: uid(), date, closed_by: 'u-admin', closed_at: now, bascule: plan.switches, ...closingTotals(targets) }, ...store.dailyClosings]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.closed_at.localeCompare(a.closed_at));
     snapshotCapital();
+    emit();
+  },
+
+  async setClosingDate(closingId, date) {
+    store.dailyClosings = store.dailyClosings.map((d) => (d.id === closingId ? { ...d, date } : d));
     emit();
   },
 
@@ -273,16 +290,8 @@ export const mockDb: StationDB = {
       .map((d) => {
         if (!d.report_ids.includes(reportId)) return d;
         const ids = d.report_ids.filter((x) => x !== reportId);
-        if (ids.length === 0) return null; // clôture vide -> supprimée
-        const reps = store.reports.filter((x) => ids.includes(x.id));
-        const superL = reps.reduce((s, x) => s + x.essence_litrage, 0);
-        const gasL = reps.reduce((s, x) => s + x.gasoil_litrage, 0);
-        return {
-          ...d, report_ids: ids, report_count: ids.length,
-          total_super_l: superL, total_gasoil_l: gasL, total_volume_l: superL + gasL,
-          total_encaisse: reps.reduce((s, x) => s + x.total_encaisse, 0),
-          total_benefice: reps.reduce((s, x) => s + x.benefice, 0),
-        };
+        if (ids.length === 0) { undoSwitches(d); return null; } // clôture vide -> supprimée
+        return { ...d, ...closingTotals(store.reports.filter((x) => ids.includes(x.id))) };
       })
       .filter(Boolean) as typeof store.dailyClosings;
     store.expenses = store.expenses.filter((e) => e.report_id !== reportId); // dépenses du rapport
@@ -303,6 +312,7 @@ export const mockDb: StationDB = {
       const r = store.reports.find((x) => x.id === rid);
       if (r && r.closed) { rollbackReportImpacts(r); r.closed = false; r.closed_at = null; }
     });
+    undoSwitches(d);
     store.dailyClosings = store.dailyClosings.filter((x) => x.id !== closingId);
     snapshotCapital();
     emit();
@@ -603,6 +613,10 @@ export const mockDb: StationDB = {
   async updatePump(pumpId, patch) {
     const p = store.pumps.find((x) => x.id === pumpId);
     if (p) { Object.assign(p, patch); emit(); }
+  },
+  async updateCisternFond(cisternId, fondL) {
+    store.cisterns = store.cisterns.map((c) => (c.id === cisternId ? { ...c, fond_l: fondL } : c));
+    emit();
   },
   async updateCisternCapacity(cisternId, capacityL) {
     const cit = store.cisterns.find((c) => c.id === cisternId);

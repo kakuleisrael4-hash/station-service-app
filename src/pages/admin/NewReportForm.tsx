@@ -8,9 +8,10 @@ import {
 import { Card, SectionTitle, StarRating, FloatingAlert } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
-import { computeReport, validateDraft } from '@/lib/calc';
+import { computeReport, debtAmount, r2, validateDraft } from '@/lib/calc';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/reportDraft';
-import { isPompiste, lastClosingIndexByPump } from '@/lib/selectors';
+import { reportHints } from '@/lib/reportHints';
+import { indexAround, isPompiste } from '@/lib/selectors';
 import { BILLETS_FC, BALANCE_TOLERANCE, PUMPS, TRANSPORT_CATEGORY_NAME } from '@/constants';
 import { fc, usd, liters, todayISO, yesterdayISO, fullDate } from '@/lib/format';
 import type { Currency, DebtDraft, EcartDecision, Expense, FuelType, ReportDraft } from '@/types';
@@ -23,11 +24,14 @@ const newId = () => crypto.randomUUID?.() ?? String(Math.random());
 const blankDebt = (): DebtDraft => ({ id: newId(), client_name: '', phone: '', fuel: 'gasoil', liters: 0, total_amount: 0, currency: 'FC' });
 
 interface FormState {
+  id: string;
   pompiste_id: string;
   report_date: string;
   pumps: Record<string, { open: string; close: string; rc: string }>;
   manquant: string;
   taux_journalier: string;
+  price_super: string;
+  price_gasoil: string;
   total_usd: string;
   billetage: Record<string, string>;
   expenses: Expense[];
@@ -37,9 +41,11 @@ interface FormState {
 
 const blankPumps = () => Object.fromEntries(PUMPS.map((p) => [p.id, { open: '', close: '', rc: '' }]));
 const blank = (): FormState => ({
-  pompiste_id: '', report_date: todayISO(), pumps: blankPumps(),
+  id: newId(), price_super: '', price_gasoil: '', pompiste_id: '', report_date: todayISO(), pumps: blankPumps(),
   manquant: '', taux_journalier: '', total_usd: '', billetage: {}, expenses: [], debts: [], admin_comment: '',
 });
+
+const pricesOf = (f: FormState) => ({ super: toNum(f.price_super), gasoil: toNum(f.price_gasoil) });
 
 /** Un formulaire NEUF par rapport : date, taux et index d'ouverture à jour. */
 export default function NewReportForm() {
@@ -49,19 +55,21 @@ export default function NewReportForm() {
 
 function ReportForm({ onSaved }: { onSaved: () => void }) {
   const { user } = useAuth();
-  const { pompistes, expenseCategories, pumps, cisterns, settings, reports, createReport } = useData();
+  const { pompistes, expenseCategories, pumps, cisterns, settings, reports, createReport, refresh, fondReady } = useData();
   const userId = user?.id ?? '';
   const [saved] = useState(() => loadDraft<FormState>(userId));
   const [f, setF] = useState<FormState>(() => {
-    const taux = String(settings.taux_journalier);
-    if (!saved) return { ...blank(), taux_journalier: taux };
+    const taux = String(settings.taux_journalier), price_super = String(settings.essence_price), price_gasoil = String(settings.gasoil_price);
+    if (!saved) return { ...blank(), taux_journalier: taux, price_super, price_gasoil };
+    const typed = (v: string | undefined, proposed: number | undefined, now: string) => (!v || v === String(proposed) ? now : v);
     // Index d'ouverture et taux laissés tels que proposés : reprendre les valeurs à jour.
     const kept = Object.fromEntries(Object.entries(saved.form.pumps).map(([id, p]) => [id, p.open === String(saved.openings[id] ?? '') ? { ...p, open: '' } : p]));
-    return { ...blank(), ...saved.form, pumps: kept, taux_journalier: saved.form.taux_journalier === String(saved.taux) ? taux : saved.form.taux_journalier };
+    return { ...blank(), ...saved.form, pumps: kept, taux_journalier: typed(saved.form.taux_journalier, saved.taux, taux), price_super: typed(saved.form.price_super, saved.prices?.super, price_super), price_gasoil: typed(saved.form.price_gasoil, saved.prices?.gasoil, price_gasoil) };
   });
 
-  // Suggestion : index d'ouverture = dernière fermeture de chaque pompe (modifiable).
-  const openings = useMemo(() => lastClosingIndexByPump(reports), [reports]);
+  // Suggestion : index d'ouverture = fermeture du rapport précédant CETTE date (modifiable).
+  const openings = useMemo(() => indexAround(reports, f.report_date || todayISO()).before, [reports, f.report_date]);
+  const suggested = useRef<Record<string, number>>({});
   const [stars, setStars] = useState<number | null>(saved?.stars ?? null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -72,15 +80,17 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
   const setPump = (id: string, side: 'open' | 'close' | 'rc', v: string) =>
     setF((p) => ({ ...p, pumps: { ...p.pumps, [id]: { ...(p.pumps[id] ?? { open: '', close: '', rc: '' }), [side]: v } } }));
 
-  // Pré-remplit l'ouverture avec la dernière fermeture (suggestion) tant que le
-  // champ est vide — mais il reste entièrement modifiable par l'Admin.
+  // Pré-remplit l'ouverture tant que l'Admin n'a pas saisi la sienne ; suit la date du rapport.
   useEffect(() => {
+    const old = suggested.current;
+    suggested.current = openings;
     setF((p) => {
       let changed = false;
       const np = { ...p.pumps };
       pumps.forEach((pm) => {
         const cur = np[pm.id] ?? { open: '', close: '', rc: '' };
-        if (!cur.open && openings[pm.id] != null) { np[pm.id] = { ...cur, open: String(openings[pm.id]) }; changed = true; }
+        const next = String(openings[pm.id] ?? '');
+        if ((!cur.open || cur.open === String(old[pm.id] ?? '')) && cur.open !== next) { np[pm.id] = { ...cur, open: next }; changed = true; }
       });
       return changed ? { ...p, pumps: np } : p;
     });
@@ -106,21 +116,24 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
     || Object.values(f.billetage).some(Boolean) || Object.values(f.pumps).some((p) => p.close || p.rc));
   useEffect(() => {
     if (done || !started) clearDraft();
-    else saveDraft({ user: userId, form: f, stars, openings, taux: settings.taux_journalier });
-  }, [f, stars, done, started, userId, openings, settings.taux_journalier]);
+    else saveDraft({ user: userId, form: f, stars, openings, taux: settings.taux_journalier, prices: { super: settings.essence_price, gasoil: settings.gasoil_price } });
+  }, [f, stars, done, started, userId, openings, settings]);
   function restart() {
     if (!window.confirm('Effacer cette saisie et recommencer un rapport vide ?')) return;
     clearDraft();
     onSaved();
   }
 
+  const prices = useMemo(() => (fondReady ? { super: toNum(f.price_super), gasoil: toNum(f.price_gasoil) } : { super: settings.essence_price, gasoil: settings.gasoil_price }),
+    [fondReady, f.price_super, f.price_gasoil, settings]);
   const draft: ReportDraft = useMemo(() => ({
+    id: f.id,
     pompiste_id: f.pompiste_id,
     report_date: f.report_date,
     // Fermeture vide = pompe non utilisée ce shift : on aligne fermeture sur
     // ouverture (litrage 0) pour ne pas déclencher de fausse erreur de saisie.
     pumps: pumps.map((p) => {
-      const openS = f.pumps[p.id]?.open ?? '';
+      const openS = f.pumps[p.id]?.open || String(openings[p.id] ?? ''); // champ vidé = dernière fermeture, jamais 0
       const closeS = f.pumps[p.id]?.close ?? '';
       return {
         pump_id: p.id, index_open: toNum(openS), index_close: closeS === '' ? toNum(openS) : toNum(closeS),
@@ -130,24 +143,28 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
     manquant: toNum(f.manquant),
     taux_journalier: toNum(f.taux_journalier),
     total_usd: toNum(f.total_usd),
+    prices: fondReady ? prices : undefined,
     billetage: Object.fromEntries(Object.entries(f.billetage).map(([k, v]) => [k, toNum(v)])),
     // Une ligne sans montant (ex. « Transport » non saisi) n'est pas une dépense.
-    expenses: f.expenses.filter((e) => e.amount > 0 || (e.amount_usd ?? 0) > 0),
+    expenses: f.expenses.filter((e) => e.amount || e.amount_usd),
     debts: f.debts,
     final_stars: stars,
     admin_comment: f.admin_comment,
-  }), [f, stars, pumps]);
+  }), [f, stars, pumps, openings, prices, fondReady]);
 
   const calcCtx = useMemo(() => ({
     pumps,
-    prices: { super: settings.essence_price, gasoil: settings.gasoil_price },
+    prices,
     buyPrices: { super: settings.essence_buy_price, gasoil: settings.gasoil_buy_price },
-  }), [pumps, settings]);
+  }), [pumps, settings, prices]);
   const c = useMemo(() => computeReport(draft, calcCtx), [draft, calcCtx]);
   const errors = useMemo(() => validateDraft(draft, c), [draft, c]);
+  const hints = useMemo(() => reportHints(draft, c, reports, cisterns, prices), [draft, c, reports, cisterns, prices]);
+  // Connexion coupée juste après l'envoi : le rapport est enregistré, l'écran ne le savait pas.
+  const already = !done && !busy && reports.some((r) => r.id === f.id);
   const touched = c.total_encaisse > 0 || draft.manquant > 0 || c.total_a_remettre > 0;
   // L'écart ne bloque plus : seuls les autres contrôles (pompiste, catégories, taux…) bloquent.
-  const canSave = errors.length === 0 && !!f.pompiste_id;
+  const canSave = errors.length === 0 && !!f.pompiste_id && !already;
   // Déficit = Y − X (positif = manque). Surplus = X − Y (= c.ecart, positif).
   const shortfall = c.total_a_remettre - c.total_encaisse;
   const isDeficit = shortfall > BALANCE_TOLERANCE;
@@ -178,7 +195,17 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
   const removeExpense = (id: string) => set('expenses', f.expenses.filter((e) => e.id !== id));
 
   const addDebt = () => set('debts', [...f.debts, blankDebt()]);
-  const updateDebt = (id: string, patch: Partial<DebtDraft>) => set('debts', f.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  // Litres, carburant, devise, prix ou taux changés : le montant d'une dette suit, sauf s'il a été saisi à la main.
+  const setAndReprice = (change: (p: FormState) => FormState) => setF((p) => {
+    const n = change(p);
+    return { ...n, debts: n.debts.map((d) => {
+      const old = p.debts.find((x) => x.id === d.id) ?? d;
+      const auto = !old.total_amount || old.total_amount === debtAmount(old, pricesOf(p), toNum(p.taux_journalier));
+      return auto ? { ...d, total_amount: debtAmount(d, pricesOf(n), toNum(n.taux_journalier)) } : d;
+    }) };
+  });
+  const patchDebt = (id: string, patch: Partial<DebtDraft>) => (p: FormState): FormState => ({ ...p, debts: p.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) });
+  const updateDebt = (id: string, patch: Partial<DebtDraft>) => ('liters' in patch || 'fuel' in patch || 'currency' in patch ? setAndReprice : setF)(patchDebt(id, patch));
   const removeDebt = (id: string) => set('debts', f.debts.filter((d) => d.id !== id));
 
   async function doSave(d: ReportDraft, decision: EcartDecision) {
@@ -194,6 +221,7 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
     } catch {
       saving.current = false;
       // Erreur déjà affichée ; la saisie reste en place pour réessayer.
+      void refresh();
     } finally { setBusy(false); }
   }
 
@@ -210,7 +238,7 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
   //           rééquilibre le rapport (Y' = X).
   function decide(decision: EcartDecision) {
     setConfirmOpen(false);
-    if (decision === 'debit_salaire') void doSave({ ...draft, manquant: draft.manquant + shortfall }, 'debit_salaire');
+    if (decision === 'debit_salaire') void doSave({ ...draft, manquant: r2(draft.manquant + shortfall) }, 'debit_salaire');
     else void doSave(draft, 'tolere');
   }
 
@@ -222,6 +250,12 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
           <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sky-500/10 px-4 py-3 text-sm text-sky-300 ring-1 ring-sky-400/30">
             <span>Votre saisie en cours a été retrouvée. Vérifiez-la avant d'enregistrer.</span>
             <button onClick={restart} className="btn-ghost !py-1.5 !px-3"><RotateCcw className="h-4 w-4" /> Recommencer</button>
+          </div>
+        )}
+        {already && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300 ring-1 ring-emerald-400/30">
+            <span>Ce rapport est bien enregistré, malgré la coupure. Ne le saisissez pas une seconde fois.</span>
+            <button onClick={() => { clearDraft(); onSaved(); }} className="btn-ghost !py-1.5 !px-3"><Plus className="h-4 w-4" /> Nouveau rapport</button>
           </div>
         )}
         <Card>
@@ -246,6 +280,15 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
               </div>
             </div>
           </div>
+          {fondReady && (
+            <div className="mt-4">
+              <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+                <div><label className="label" htmlFor="prix-super">Prix Super (FC/L)</label><input id="prix-super" type="number" min={0} className="field !py-2" value={f.price_super} onChange={(e) => { const v = e.target.value; setAndReprice((p) => ({ ...p, price_super: v })); }} /></div>
+                <div><label className="label" htmlFor="prix-gasoil">Prix Gasoil (FC/L)</label><input id="prix-gasoil" type="number" min={0} className="field !py-2" value={f.price_gasoil} onChange={(e) => { const v = e.target.value; setAndReprice((p) => ({ ...p, price_gasoil: v })); }} /></div>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">Prix de vente de ce rapport. À corriger seulement si le prix était différent à cette date.</p>
+            </div>
+          )}
           {duplicateCount > 0 && (
             <div className="mt-3 flex items-center gap-2 rounded-xl bg-fuel-500/10 px-3 py-2 text-sm text-fuel-300 ring-1 ring-fuel-400/30">
               <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -294,6 +337,9 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
                   <input type="number" min={0} className="field !py-2" placeholder="0 L" value={f.pumps[pump.id]?.rc ?? ''} onChange={(e) => setPump(pump.id, 'rc', e.target.value)} title="Litres sortis à la pompe mais renvoyés dans la citerne (client s'est désisté) — déduits de la vente, rajoutés au stock" />
                   <p className="mt-1 text-[11px] text-slate-500">Carburant sorti puis remis en citerne</p>
                 </div>
+                {hints.pumps[pump.id]?.map((h) => (
+                  <p key={h} className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-200 ring-1 ring-amber-400/25"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{h}</span></p>
+                ))}
                 <div className="mt-2 flex items-center justify-between rounded-lg bg-white/[0.03] px-3 py-1.5 text-sm ring-1 ring-white/10">
                   <span className="text-slate-400">Montant {reading.rc_liters > 0 && <span className="text-sky-400">(net RC −{liters(reading.rc_liters)})</span>}</span>
                   <span className="font-semibold tabular-nums text-energy-300">{fc(reading.montant)}</span>
@@ -377,7 +423,7 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
           </div>
           <div className="mt-4 grid gap-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/10 sm:grid-cols-3">
             <div><label className="label flex items-center gap-1"><DollarSign className="h-3 w-3" /> Total USD</label><input type="number" className="field !py-1.5" placeholder="0.00" value={f.total_usd} onChange={(e) => set('total_usd', e.target.value)} /></div>
-            <div><label className="label">Taux du jour</label><input type="number" className="field !py-1.5" placeholder="2850" value={f.taux_journalier} onChange={(e) => set('taux_journalier', e.target.value)} /></div>
+            <div><label className="label">Taux du jour</label><input type="number" className="field !py-1.5" placeholder="2850" value={f.taux_journalier} onChange={(e) => { const v = e.target.value; setAndReprice((p) => ({ ...p, taux_journalier: v })); }} /></div>
             <div><label className="label">≈ Converti</label><div className="field !py-1.5 tabular-nums text-energy-300">{fc(c.total_usd_fc)}</div></div>
           </div>
         </Card>
@@ -429,6 +475,13 @@ function ReportForm({ onSaved }: { onSaved: () => void }) {
             <div className="rounded-xl bg-rose-500/10 p-3 text-sm text-rose-300">
               <p className="mb-1 font-semibold">À corriger :</p>
               <ul className="list-inside list-disc space-y-0.5">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+            </div>
+          )}
+
+          {hints.general.length > 0 && (
+            <div className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-200 ring-1 ring-amber-400/25">
+              <p className="mb-1 flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> À vérifier avant d'enregistrer</p>
+              <ul className="list-inside list-disc space-y-0.5">{hints.general.map((h) => <li key={h}>{h}</li>)}</ul>
             </div>
           )}
 

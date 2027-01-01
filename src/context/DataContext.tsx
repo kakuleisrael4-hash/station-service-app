@@ -11,7 +11,7 @@ interface DataCtx extends StationData {
   stale: boolean;
   refresh: () => Promise<void>;
   createReport: (draft: ReportDraft, author: AppUser) => Promise<void>;
-  closeDay: (reportIds: string[]) => Promise<void>;
+  closeDay: (reportIds: string[], date: string, relay: boolean) => Promise<void>;
   deleteReport: (reportId: string) => Promise<void>;
   deleteClosing: (closingId: string) => Promise<void>;
   updateSalary: (pompisteId: string, salary: SalaryParts, changedBy: AppUser) => Promise<void>;
@@ -43,6 +43,8 @@ interface DataCtx extends StationData {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   updatePump: (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => Promise<void>;
   updateCisternCapacity: (cisternId: string, capacityL: number) => Promise<void>;
+  updateCisternFond: (cisternId: string, fondL: number) => Promise<void>;
+  setClosingDate: (closingId: string, date: string) => Promise<void>;
   addPompiste: (input: NewPompisteInput) => Promise<string>;
   saveStaff: (id: string, input: StaffInput) => Promise<void>;
   addStaffOperation: (input: StaffOperationInput) => Promise<void>;
@@ -82,6 +84,7 @@ const EMPTY: StationData = {
   salaryPayments: [],
   staffOperations: [],
   staffDetails: [],
+  fondReady: true,
   staffReady: true,
 };
 
@@ -147,7 +150,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [db, run],
   );
 
-  const closeDay = useCallback(async (reportIds: string[]) => { await run(() => db.closeDay(reportIds), 'Journée clôturée.'); }, [db, run]);
+  const closeDay = useCallback(async (reportIds: string[], date: string, relay: boolean) => { await run(() => db.closeDay(reportIds, date, relay), 'Journée clôturée.'); }, [db, run]);
+  const setClosingDate = useCallback(async (closingId: string, date: string) => { await run(() => db.setClosingDate(closingId, date), 'Date de clôture modifiée.'); }, [db, run]);
   const deleteReport = useCallback(async (reportId: string) => { await run(() => db.deleteReport(reportId), 'Rapport supprimé.'); }, [db, run]);
   const deleteClosing = useCallback(async (closingId: string) => { await run(() => db.deleteClosing(closingId), 'Clôture supprimée.'); }, [db, run]);
 
@@ -199,6 +203,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(async (patch: Partial<Settings>) => { await run(() => db.updateSettings(patch), 'Réglages enregistrés.'); }, [db, run]);
   const updatePump = useCallback(async (pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>) => { await run(() => db.updatePump(pumpId, patch)); }, [db, run]);
   const updateCisternCapacity = useCallback(async (cisternId: string, capacityL: number) => { await run(() => db.updateCisternCapacity(cisternId, capacityL)); }, [db, run]);
+  const updateCisternFond = useCallback(async (cisternId: string, fondL: number) => { await run(() => db.updateCisternFond(cisternId, fondL), 'Fond de cuve enregistré.'); }, [db, run]);
   const addPompiste = useCallback((input: NewPompisteInput) => run(() => db.addPompiste(input), 'Compte créé.'), [db, run]);
   const saveStaff = useCallback(async (id: string, input: StaffInput) => { await run(() => db.saveStaff(id, input), 'Fiche enregistrée.'); }, [db, run]);
   const addStaffOperation = useCallback(async (input: StaffOperationInput) => { await run(() => db.addStaffOperation(input), input.pending ? 'Demande enregistrée.' : 'Opération enregistrée.'); }, [db, run]);
@@ -211,7 +216,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const uploadImage = useCallback((file: File) => db.uploadImage(file), [db]);
 
   return (
-    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addCashDebt, deleteCashDebt, addDebtPayment, createSupplierOrder, saveSupplier, deleteSupplier, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, saveStaff, addStaffOperation, decideStaffOperation, deleteStaffOperation, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
+    <Ctx.Provider value={{ ...data, ready, stale, refresh, createReport, closeDay, setClosingDate, updateCisternFond, deleteReport, deleteClosing, updateSalary, paySalary, addExpenseCategory, deleteExpenseCategory, addExpense, deleteExpense, addCashEntry, deleteCashEntry, addCurrencyExchange, deleteCurrencyExchange, addDebt, addCashDebt, deleteCashDebt, addDebtPayment, createSupplierOrder, saveSupplier, deleteSupplier, setOrderStatus, deliverOrder, quickDelivery, deleteOrder, resetData, addStockLog, addAnnouncement, deleteAnnouncement, uploadAttachment, updateSettings, updatePump, updateCisternCapacity, addPompiste, saveStaff, addStaffOperation, decideStaffOperation, deleteStaffOperation, deletePompiste, updatePompiste, updateUserRole, updateLanding, uploadImage, markNotificationRead }}>
       {children}
     </Ctx.Provider>
   );

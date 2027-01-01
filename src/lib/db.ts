@@ -69,6 +69,7 @@ export interface StationData {
   salaryPayments: SalaryPayment[];
   staffOperations: StaffOperation[];
   staffDetails: StaffDetails[]; // vide pour tout autre rôle que l'administrateur
+  fondReady: boolean; // false tant que migration_fond_de_cuve.sql n'est pas passée
   staffReady: boolean; // false tant que migration_personnel.sql n'est pas passée
 }
 
@@ -171,7 +172,9 @@ export interface StationDB {
   // Mutations (admin)
   createReport(draft: ReportDraft, author: AppUser): Promise<Report>;
   /** Clôture journalière : consolide les rapports sélectionnés, applique les impacts (stock, RH, caisse, capital). */
-  closeDay(reportIds: string[]): Promise<void>;
+  closeDay(reportIds: string[], date: string, relay: boolean): Promise<void>;
+  /** Corrige la date d'une clôture déjà faite (aucun autre effet). */
+  setClosingDate(closingId: string, date: string): Promise<void>;
   /** Suppression d'un rapport avec rollback en cascade (stock, manquant RH, clôtures, capital). */
   deleteReport(reportId: string): Promise<void>;
   /** Suppression d'une clôture : ré-ouvre ses rapports et annule ses impacts (stock, manquant RH, capital). */
@@ -240,6 +243,7 @@ export interface StationDB {
   updateSettings(patch: Partial<Settings>): Promise<void>;
   updatePump(pumpId: string, patch: Partial<Pick<Pump, 'cistern_id' | 'fuel'>>): Promise<void>;
   updateCisternCapacity(cisternId: string, capacityL: number): Promise<void>;
+  updateCisternFond(cisternId: string, fondL: number): Promise<void>;
   /** Crée le compte de connexion + la fiche, et renvoie l'id de la fiche. */
   addPompiste(input: NewPompisteInput): Promise<string>;
   /** Crée ou modifie la fiche `id` (id choisi par l'appelant : recommencer ne crée pas de doublon). */

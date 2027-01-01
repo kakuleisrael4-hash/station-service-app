@@ -13,6 +13,7 @@ export interface SavedDraft<F> {
   /** Suggestions au moment de la saisie : servent à repérer les valeurs non modifiées. */
   openings: Record<string, number>;
   taux: number;
+  prices?: { super: number; gasoil: number };
 }
 
 export function clearDraft() {

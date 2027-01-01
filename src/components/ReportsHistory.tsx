@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Search, History, Droplets, Fuel, Trash2, AlertTriangle, Loader2, FileDown } from 'lucide-react';
 import { Card, SectionTitle, EmptyState } from '@/components/ui';
+import Ecart from '@/components/Ecart';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import { fc, liters, shortDate } from '@/lib/format';
@@ -105,9 +106,7 @@ export default function ReportsHistory({ reports, pompistes, onDelete }: Props) 
                 <span className="text-slate-400">Gasoil</span><span className="text-right tabular-nums text-fuel-300">{liters(r.gasoil_litrage)}</span>
                 <span className="text-slate-400">À remettre</span><span className="text-right font-semibold tabular-nums">{fc(r.total_a_remettre)}</span>
                 <span className="text-slate-400">Écart</span>
-                <span className={`text-right tabular-nums ${Math.abs(r.montant_ecart ?? 0) < 1 ? 'text-slate-500' : r.montant_ecart < 0 ? 'text-rose-400' : 'text-fuel-400'}`}>
-                  {Math.abs(r.montant_ecart ?? 0) < 1 ? '—' : `${r.montant_ecart > 0 ? '+' : ''}${fc(r.montant_ecart)}`}
-                </span>
+                <span className="text-right tabular-nums"><Ecart r={r} /></span>
               </div>
               <div className="mt-2.5 flex justify-end gap-3 border-t border-white/5 pt-2">
                 <button onClick={() => exportFresh(r)} className="flex min-h-11 items-center gap-1.5 px-2 text-xs text-slate-400 hover:text-energy-400"><FileDown className="h-4 w-4" /> PDF</button>
@@ -140,9 +139,7 @@ export default function ReportsHistory({ reports, pompistes, onDelete }: Props) 
                   <td className="py-2 pr-2 text-right tabular-nums text-energy-300">{liters(r.essence_litrage)}</td>
                   <td className="py-2 pr-2 text-right tabular-nums text-fuel-300">{liters(r.gasoil_litrage)}</td>
                   <td className="py-2 pr-2 text-right tabular-nums">{fc(r.total_a_remettre)}</td>
-                  <td className={`py-2 pr-2 text-right tabular-nums ${Math.abs(r.montant_ecart ?? 0) < 1 ? 'text-slate-500' : r.montant_ecart < 0 ? 'text-rose-400' : 'text-fuel-400'}`}>
-                    {Math.abs(r.montant_ecart ?? 0) < 1 ? '—' : `${r.montant_ecart > 0 ? '+' : ''}${fc(r.montant_ecart)}`}
-                  </td>
+                  <td className="py-2 pr-2 text-right tabular-nums"><Ecart r={r} /></td>
                   <td className="py-2 pr-2"><span className={`chip ${r.closed ? 'bg-energy-500/15 text-energy-300' : 'bg-fuel-500/15 text-fuel-300'}`}>{r.closed ? 'Clôturé' : 'En cours'}</span></td>
                   <td className="py-2 text-right">
                     <div className="flex items-center justify-end gap-1">

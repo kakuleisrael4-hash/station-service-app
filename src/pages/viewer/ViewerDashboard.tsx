@@ -176,7 +176,7 @@ export default function ViewerDashboard() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             {cisterns.map((s) => (
-              <Gauge key={s.id} label={s.name} current={s.current_l} capacity={s.capacity_l} color={s.fuel === 'gasoil' ? 'fuel' : 'energy'} />
+              <Gauge key={s.id} label={s.name} current={s.current_l} capacity={s.capacity_l} fond={s.fond_l} color={s.fuel === 'gasoil' ? 'fuel' : 'energy'} />
             ))}
           </div>
 

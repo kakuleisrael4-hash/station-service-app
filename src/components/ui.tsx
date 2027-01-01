@@ -84,9 +84,10 @@ export function StarRating({ value, onChange, readOnly = false, size = 22 }: { v
 
 /** Jauge « carburant liquide » : anneau en dégradé conique jaune-orangé →
  *  rouge-orangé, brillant dans le noir (lueur), pourcentage au centre. */
-export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', criticalPct = 15 }: { label: string; current: number; capacity: number; unit?: string; color?: 'energy' | 'fuel'; criticalPct?: number }) {
+export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', criticalPct = 15, fond = 0 }: { label: string; current: number; capacity: number; fond?: number; unit?: string; color?: 'energy' | 'fuel'; criticalPct?: number }) {
   const pct = capacity > 0 ? Math.max(0, Math.min(100, (current / capacity) * 100)) : 0;
-  const low = pct < criticalPct;
+  const empty = fond > 0 && current <= fond;
+  const low = pct < criticalPct || empty;
   const deg = pct * 3.6;
   // Dégradé conique : jaune-orangé -> orange -> rouge-orangé sur la portion remplie.
   const liquid = low
@@ -113,7 +114,8 @@ export function Gauge({ label, current, capacity, unit = 'L', color = 'energy', 
         <p className="mt-1 text-lg font-extrabold tabular-nums text-slate-100">
           {Math.round(current).toLocaleString('fr-FR')} <span className="text-xs font-normal text-slate-400">/ {Math.round(capacity).toLocaleString('fr-FR')} {unit}</span>
         </p>
-        {low && <p className="mt-1 w-fit rounded px-1 text-xs font-semibold text-rose-400 animate-pulse-neon">• Niveau bas</p>}
+        {fond > 0 && <p className="mt-0.5 text-xs text-slate-400">Fond de cuve {fond.toLocaleString('fr-FR')} L · utilisable {Math.round(Math.max(0, current - fond)).toLocaleString('fr-FR')} L</p>}
+        {low && <p className="mt-1 w-fit rounded px-1 text-xs font-semibold text-rose-400 animate-pulse-neon">• {empty ? 'Fond de cuve atteint' : 'Niveau bas'}</p>}
       </div>
     </div>
   );

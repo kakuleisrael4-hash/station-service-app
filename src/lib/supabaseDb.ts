@@ -143,7 +143,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
           guarded('suppliers', [['name', true]]),
           guarded('cash_entries', [['date', false]]),
           guarded('currency_exchanges', [['date', false]]),
-          guarded('daily_closings', [['closed_at', false]]),
+          guarded('daily_closings', [['date', false], ['closed_at', false]]),
           guarded('capital_history', [], 'date'),
           guarded('stock_logs', [['created_at', false]]),
           guarded('announcements', [['created_at', false]]),
@@ -168,7 +168,7 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         users: (users.data ?? []) as any,
         pompistes: (pompistes.data ?? []).map((p: any) => ({ ...p, base_salary: n(p.base_salary), base_salary_usd: n(p.base_salary_usd), cumul_manquants_mois: n(p.cumul_manquants_mois), cumul_avances_fc: n(p.cumul_avances_fc), cumul_avances_usd: n(p.cumul_avances_usd), poste: p.poste ?? 'Pompiste' })) as any,
         reports: (reports.data ?? []).map((r: any) => mapReport(r, readings.data ?? [], expenses.data ?? [])),
-        cisterns: (cisterns.data ?? []).map((c: any) => ({ ...c, capacity_l: n(c.capacity_l), current_l: n(c.current_l), sale_price_fc: n(c.sale_price_fc) })) as any,
+        cisterns: (cisterns.data ?? []).map((c: any) => ({ ...c, capacity_l: n(c.capacity_l), current_l: n(c.current_l), fond_l: n(c.fond_l), sale_price_fc: n(c.sale_price_fc) })) as any,
         pumps: (pumps.data ?? []) as any,
         fuelMovements: (movements.data ?? []).map((m: any) => ({ ...m, volume_l: n(m.volume_l) })) as any,
         expenseCategories: (cats.data ?? []) as any,
@@ -217,11 +217,22 @@ export function createSupabaseDb(url: string, key: string): StationDB {
         salaryPayments: (salaryPays.data ?? []).map((p: any) => ({ ...p, temps_travail: n(p.temps_travail), montant_paye_fc: n(p.montant_paye_fc), montant_paye_usd: n(p.montant_paye_usd), manquant_reporte_fc: n(p.manquant_reporte_fc), avance_retenue_fc: n(p.avance_retenue_fc), avance_retenue_usd: n(p.avance_retenue_usd), avance_reportee_fc: n(p.avance_reportee_fc), avance_reportee_usd: n(p.avance_reportee_usd) })) as any,
         staffOperations: staffOps.data.map((o: any) => ({ ...o, amount: n(o.amount) })) as any,
         staffDetails: staffDetails.data as any,
+        fondReady: !cisterns.data?.length || 'fond_l' in cisterns.data[0],
         staffReady: !('missing' in staffOps),
       };
     },
 
     async createReport(draft, author): Promise<Report> {
+      const debtsToInsert = draft.debts.filter((d) => d.total_amount > 0);
+      // Une seule opération en base : tout est enregistré, ou rien.
+      const rpc = await sb.rpc('create_report', { p: { ...draft, debts: debtsToInsert } });
+      if (rpc.error?.code !== 'PGRST202') {
+        must(rpc);
+        const saved = await this.fetchReport(draft.id);
+        if (!saved) throw new Error('Rapport enregistré, mais illisible : actualisez la page.');
+        return saved;
+      }
+      // Repli tant que migration_fond_de_cuve.sql n'est pas passée.
       const { data: ins, error } = await sb.from('reports').insert({
         pompiste_id: draft.pompiste_id, author_id: author.id, report_date: draft.report_date,
         manquant: draft.manquant, taux_journalier: draft.taux_journalier, total_usd: draft.total_usd,
@@ -236,7 +247,6 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       if (draft.expenses.length) {
         must(await sb.from('expenses').insert(draft.expenses.map((e) => ({ report_id: ins.id, category_id: e.category_id, description: e.description, amount: e.amount || 0, amount_usd: e.amount_usd || 0, currency: 'FC', date: draft.report_date }))));
       }
-      const debtsToInsert = draft.debts.filter((d) => d.total_amount > 0);
       if (debtsToInsert.length) {
         must(await sb.from('debts').insert(debtsToInsert.map((d) => ({
           report_id: ins.id, client_name: d.client_name, phone: d.phone, fuel: d.fuel,
@@ -262,27 +272,16 @@ export function createSupabaseDb(url: string, key: string): StationDB {
       }
     },
 
-    async closeDay(reportIds) {
+    async closeDay(reportIds, date, relay) {
       if (!reportIds.length) return;
-      const rpc = await sb.rpc('close_day', { p_report_ids: reportIds });
+      const rpc = await sb.rpc('close_day', { p_report_ids: reportIds, p_date: date, p_relais: relay });
       if (rpc.error?.code !== 'PGRST202') { must(rpc); return; }
-      // Repli tant que migration_security_hardening.sql n'est pas appliquée.
-      // Totaux des rapports sélectionnés (avant clôture)
-      const { data: rows } = await sb.from('reports').select('*').in('id', reportIds).eq('closed', false);
-      const sel = rows ?? [];
-      if (!sel.length) return;
-      const t = sel.reduce((a: any, r: any) => ({
-        sup: a.sup + n(r.essence_litrage), gas: a.gas + n(r.gasoil_litrage),
-        enc: a.enc + n(r.total_encaisse), ben: a.ben + n(r.benefice),
-      }), { sup: 0, gas: 0, enc: 0, ben: 0 });
-      // Clôture -> le trigger applique stock/RH/closed_at par rapport
-      const { error } = await sb.from('reports').update({ closed: true }).in('id', sel.map((r: any) => r.id)).eq('closed', false);
-      if (error) throw new Error(error.message);
-      must(await sb.from('daily_closings').insert({
-        report_ids: sel.map((r: any) => r.id), report_count: sel.length,
-        total_super_l: t.sup, total_gasoil_l: t.gas, total_volume_l: t.sup + t.gas,
-        total_encaisse: t.enc, total_benefice: t.ben,
-      }));
+      // Repli tant que migration_fond_de_cuve.sql n'est pas passée.
+      const { data: id } = must(await sb.rpc('close_day', { p_report_ids: reportIds }));
+      must(await sb.from('daily_closings').update({ date }).eq('id', id));
+    },
+    async setClosingDate(closingId, date) {
+      must(await sb.from('daily_closings').update({ date }).eq('id', closingId));
     },
     async deleteOrder(orderId) {
       // Fonction SQL transactionnelle : rollback stock si livrée + snapshot capital.
@@ -451,6 +450,9 @@ export function createSupabaseDb(url: string, key: string): StationDB {
     async updateCisternCapacity(cisternId, capacityL) {
       const { error } = await sb.from('cisterns').update({ capacity_l: capacityL, updated_at: new Date().toISOString() }).eq('id', cisternId);
       if (error) throw new Error(error.message);
+    },
+    async updateCisternFond(cisternId, fondL) {
+      must(await sb.from('cisterns').update({ fond_l: fondL }).eq('id', cisternId));
     },
     async addPompiste(input) {
       // Création du compte via la fonction backend sécurisée (auth.admin.createUser

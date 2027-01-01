@@ -1,20 +1,25 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CalendarCheck, Loader2, History, Droplets, Wallet, TrendingUp, Fuel, Trash2, AlertTriangle, Eye, X, FileDown } from 'lucide-react';
-import { Card, SectionTitle, StatCard, EmptyState } from '@/components/ui';
+import { Card, SectionTitle, StatCard, EmptyState, Modal } from '@/components/ui';
+import Ecart from '@/components/Ecart';
 import { useData } from '@/context/DataContext';
 import { exportClosingPDF } from '@/lib/pdf';
+import { planClosing } from '@/lib/stock';
 import { getDb } from '@/lib/db';
-import { fc, liters, shortDate, fullDate } from '@/lib/format';
+import { fc, liters, localISO, shortDate, fullDate, todayISO } from '@/lib/format';
 import type { DailyClosing as DailyClosingType } from '@/types';
 
 export default function DailyClosing() {
-  const { reports, pompistes, cisterns, dailyClosings, closeDay, deleteClosing } = useData();
+  const { reports, pompistes, cisterns, pumps, dailyClosings, fondReady, closeDay, setClosingDate, deleteClosing } = useData();
   const open = reports
     .filter((r) => r.status === 'valide' && !r.closed)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    .sort((a, b) => b.report_date.localeCompare(a.report_date) || b.created_at.localeCompare(a.created_at));
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [date, setDate] = useState<string | null>(null); // null = proposée d'après les rapports cochés
+  const [ask, setAsk] = useState(false);
+  const [newDate, setNewDate] = useState('');
   const [detail, setDetail] = useState<DailyClosingType | null>(null);
   const [toDelete, setToDelete] = useState<DailyClosingType | null>(null);
   const [delBusy, setDelBusy] = useState(false);
@@ -42,19 +47,40 @@ export default function DailyClosing() {
     }),
     { sup: 0, supM: 0, gas: 0, gasM: 0, enc: 0, ben: 0 },
   );
-  const short = cisterns.map((c) => ({
-    name: c.name, stock: c.current_l,
-    sold: selected.reduce((s, r) => s + r.pump_readings.filter((p) => p.cistern_id === c.id).reduce((a, p) => a + p.litrage, 0), 0),
-  })).filter((x) => x.sold > x.stock);
+  // Ce que la clôture fera aux citernes, avec ou sans passage sur l'autre citerne.
+  const plan = planClosing(selected, cisterns, pumps, fondReady);
+  const stay = planClosing(selected, cisterns, pumps, false);
+  const cit = (id: string) => cisterns.find((c) => c.id === id)!;
+  const pumpName = (id: string) => (pumps.find((q) => q.id === id)?.label ?? id).split(' — ')[0]; // « Pompe 2 »
+  const moves = [...new Set([...plan.relays, ...plan.switches].map((x) => x.from))].map((from) => {
+    const to = plan.switches.find((x) => x.from === from)?.to ?? plan.relays.find((x) => x.from === from)!.to;
+    return {
+      from: cit(from), to: cit(to), missing: stay.missing[from] ?? 0,
+      volume: plan.relays.filter((x) => x.from === from).reduce((s, x) => s + x.volume, 0),
+      pumps: plan.switches.filter((x) => x.from === from).map((x) => pumpName(x.pump_id)),
+    };
+  });
+  const lacking = Object.entries(plan.missing);
+  const below = cisterns.filter((c) => c.fond_l > 0 && plan.levels[c.id] < c.fond_l && plan.levels[c.id] < c.current_l && !plan.missing[c.id]);
+
+  const lastDay = selected.reduce((m, r) => (r.report_date > m ? r.report_date : m), '');
+  const day = date ?? (lastDay || todayISO());
+  const sameDay = dailyClosings.filter((d) => d.date === day).length;
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allSelected = open.length > 0 && selected.length === open.length;
   const toggleAll = () => setSel(allSelected ? new Set() : new Set(open.map((r) => r.id)));
 
-  async function close() {
+  async function close(relay: boolean) {
     if (!selected.length) return;
     setBusy(true);
-    try { await closeDay(selected.map((r) => r.id)); setSel(new Set()); } finally { setBusy(false); }
+    try { await closeDay(selected.map((r) => r.id), day, relay); setSel(new Set()); setDate(null); setAsk(false); } catch { /* erreur déjà affichée */ } finally { setBusy(false); }
   }
+  async function saveDate() {
+    if (!detail || !newDate) return;
+    setBusy(true);
+    try { await setClosingDate(detail.id, newDate); setDetail({ ...detail, date: newDate }); } catch { /* erreur déjà affichée */ } finally { setBusy(false); }
+  }
+  const openDetail = (d: DailyClosingType) => { setDetail(d); setNewDate(d.date); };
 
   return (
     <div className="space-y-5">
@@ -118,13 +144,27 @@ export default function DailyClosing() {
               </div>
             </div>
 
-            {short.length > 0 && (
+            {lacking.length > 0 && (
               <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-300 ring-1 ring-rose-400/30">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>Stock insuffisant : {short.map((s) => `${s.name} (vendu ${liters(s.sold)}, en citerne ${liters(s.stock)})`).join(' ; ')}. Une livraison n'a peut-être pas été enregistrée. Si vous clôturez, la citerne sera mise à 0.</span>
+                <span>Stock insuffisant : {lacking.map(([id, v]) => `${cit(id).name}, il manque ${liters(v)}`).join(' ; ')}. Une livraison n'a peut-être pas été enregistrée. Si vous clôturez, la citerne sera mise à 0.</span>
               </p>
             )}
-            <button onClick={close} disabled={!selected.length || busy} className="btn-primary mt-4 !py-3 text-base font-bold">
+            {below.length > 0 && !moves.length && (
+              <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200 ring-1 ring-amber-400/25">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{below.map((c) => `${c.name} passe sous son fond de cuve (${liters(c.fond_l)}) : il restera ${liters(plan.levels[c.id])}`).join(' ; ')}. Vérifiez qu'une livraison n'a pas été oubliée.</span>
+              </p>
+            )}
+
+            <div className="mt-4 sm:max-w-sm">
+              <label className="label" htmlFor="date-cloture">Date de la clôture</label>
+              <input id="date-cloture" type="date" className="field" value={day} max={todayISO()} onChange={(e) => setDate(e.target.value || null)} />
+              <p className="mt-1.5 text-xs text-slate-500"><span className="capitalize">{fullDate(day)}</span>{date == null && lastDay ? ' (jour du dernier rapport coché)' : ''}</p>
+              {lastDay > day && <p className="mt-1 text-xs text-amber-300">Un rapport coché est daté du {shortDate(lastDay)}, après cette clôture.</p>}
+              {sameDay > 0 && <p className="mt-1 text-xs text-amber-300">Il y a déjà {sameDay} clôture{sameDay > 1 ? 's' : ''} à cette date.</p>}
+            </div>
+            <button onClick={() => (moves.length ? setAsk(true) : void close(false))} disabled={!selected.length || busy} className="btn-primary mt-4 !py-3 text-base font-bold">
               {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <CalendarCheck className="h-5 w-5" />}
               Enregistrer le total des ventes journalières{selected.length ? ` (${selected.length})` : ''}
             </button>
@@ -140,13 +180,13 @@ export default function DailyClosing() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
-                  <th className="pb-2">Clôturé le</th><th className="pb-2 text-right">Rapports</th><th className="pb-2 text-right">Super</th><th className="pb-2 text-right">Gasoil</th><th className="pb-2 text-right">Encaissé</th><th className="pb-2 text-right">Bénéfice</th><th className="pb-2 text-right">Actions</th>
+                  <th className="pb-2">Journée</th><th className="pb-2 text-right">Rapports</th><th className="pb-2 text-right">Super</th><th className="pb-2 text-right">Gasoil</th><th className="pb-2 text-right">Encaissé</th><th className="pb-2 text-right">Bénéfice</th><th className="pb-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {dailyClosings.slice(0, 30).map((d) => (
-                  <tr key={d.id} onClick={() => setDetail(d)} className="cursor-pointer hover:bg-white/[0.03]">
-                    <td className="py-2 text-slate-300">{fullDate(d.closed_at)}</td>
+                  <tr key={d.id} onClick={() => openDetail(d)} className="cursor-pointer hover:bg-white/[0.03]">
+                    <td className="py-2 text-slate-300">{fullDate(d.date)}{enteredLater(d) && <span className="block text-xs text-slate-500">saisie le {shortDate(d.closed_at)}</span>}</td>
                     <td className="py-2 text-right tabular-nums">{d.report_count}</td>
                     <td className="py-2 text-right tabular-nums text-energy-300">{liters(d.total_super_l)}</td>
                     <td className="py-2 text-right tabular-nums text-fuel-300">{liters(d.total_gasoil_l)}</td>
@@ -154,7 +194,7 @@ export default function DailyClosing() {
                     <td className="py-2 text-right tabular-nums text-energy-400">{fc(d.total_benefice)}</td>
                     <td className="py-2 text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <button onClick={(e) => { e.stopPropagation(); setDetail(d); }} className="text-slate-400 hover:text-energy-400" title="Voir le détail"><Eye className="h-4 w-4" /></button>
+                        <button onClick={(e) => { e.stopPropagation(); openDetail(d); }} className="text-slate-400 hover:text-energy-400" title="Voir le détail"><Eye className="h-4 w-4" /></button>
                         <button onClick={(e) => { e.stopPropagation(); void exportClosing(d); }} className="text-slate-400 hover:text-energy-400" title="Télécharger la clôture en PDF (données fraîches)"><FileDown className="h-4 w-4" /></button>
                         <button onClick={(e) => { e.stopPropagation(); setToDelete(d); }} className="text-slate-400 hover:text-rose-400" title="Supprimer la clôture"><Trash2 className="h-4 w-4" /></button>
                       </div>
@@ -175,7 +215,7 @@ export default function DailyClosing() {
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <h3 className="text-lg font-black text-energy-200">Détail de la clôture</h3>
-                <p className="text-sm text-slate-400">{fullDate(detail.closed_at)} · {detail.report_count} rapport{detail.report_count > 1 ? 's' : ''} fusionné{detail.report_count > 1 ? 's' : ''}</p>
+                <p className="text-sm text-slate-400">{fullDate(detail.date)} · {detail.report_count} rapport{detail.report_count > 1 ? 's' : ''} fusionné{detail.report_count > 1 ? 's' : ''}{enteredLater(detail) && ` · saisie le ${shortDate(detail.closed_at)}`}</p>
               </div>
               <button onClick={() => setDetail(null)} className="btn-ghost !px-2"><X className="h-4 w-4" /></button>
             </div>
@@ -185,6 +225,11 @@ export default function DailyClosing() {
               <StatCard label="Encaissé" value={fc(detail.total_encaisse)} accent="text-energy-400" />
               <StatCard label="Bénéfice" value={fc(detail.total_benefice)} accent="text-fuel-400" />
             </div>
+            <div className="mb-4 flex flex-wrap items-end gap-2">
+              <div><label className="label" htmlFor="corriger-date">Corriger la date</label><input id="corriger-date" type="date" className="field !py-2" value={newDate} max={todayISO()} onChange={(e) => setNewDate(e.target.value)} /></div>
+              <button onClick={() => void saveDate()} disabled={busy || !newDate || newDate === detail.date || newDate > todayISO()} className="btn-ghost">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck className="h-4 w-4" />} Enregistrer la date</button>
+            </div>
+            {!!detail.bascule?.length && <p className="mb-4 rounded-xl bg-sky-500/10 px-3 py-2 text-sm text-sky-300 ring-1 ring-sky-400/25">Passage sur l'autre citerne : {detail.bascule.map((b) => `${pumpName(b.pump_id)} branchée sur ${cit(b.to)?.name ?? b.to}`).join(', ')}.</p>}
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Rapports individuels fusionnés</p>
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-500">
@@ -201,7 +246,7 @@ export default function DailyClosing() {
                       <td className="py-2 text-right tabular-nums text-energy-300">{liters(r.essence_litrage)}</td>
                       <td className="py-2 text-right tabular-nums text-fuel-300">{liters(r.gasoil_litrage)}</td>
                       <td className="py-2 text-right tabular-nums">{fc(r.total_a_remettre)}</td>
-                      <td className={`py-2 text-right tabular-nums ${Math.abs(r.montant_ecart ?? 0) < 1 ? 'text-slate-500' : r.montant_ecart < 0 ? 'text-rose-400' : 'text-fuel-400'}`}>{Math.abs(r.montant_ecart ?? 0) < 1 ? '—' : `${r.montant_ecart > 0 ? '+' : ''}${fc(r.montant_ecart)}`}</td>
+                      <td className="py-2 text-right tabular-nums"><Ecart r={r} /></td>
                     </tr>
                   );
                 })}
@@ -215,6 +260,27 @@ export default function DailyClosing() {
         </div>
       )}
 
+      {/* FOND DE CUVE : continuer sur l'autre citerne ? */}
+      <Modal open={ask && moves.length > 0} onClose={() => !busy && setAsk(false)} title="Fond de cuve atteint">
+        <div className="space-y-3">
+          {moves.map((m) => (
+            <div key={m.from.id} className="rounded-xl bg-white/[0.03] p-4 text-sm ring-1 ring-white/10">
+              <p className="text-base font-bold">{m.from.name} {m.from.fond_l > 0 ? `arrive au fond de cuve (${liters(m.from.fond_l)})` : 'est vide'}. Continuer sur {m.to.name}&nbsp;?</p>
+              <dl className="mt-3 space-y-1.5">
+                <Row label={m.from.name} value={`${liters(m.from.current_l)} → ${liters(plan.levels[m.from.id])}`} />
+                <Row label={m.to.name} value={`${liters(m.to.current_l)} → ${liters(plan.levels[m.to.id])}`} />
+                {m.volume > 0 && <Row label={`Pris sur ${m.to.name}`} value={liters(m.volume)} />}
+              </dl>
+              {m.pumps.length > 0 && <p className="mt-3 text-slate-300">Ensuite, {m.pumps.join(' et ')} {m.pumps.length > 1 ? 'seront branchées' : 'sera branchée'} sur {m.to.name}.</p>}
+            </div>
+          ))}
+          <p className="text-xs text-slate-400">Une livraison n'a pas été enregistrée ? Annulez et saisissez-la d'abord.</p>
+          <button onClick={() => void close(true)} disabled={busy} className="btn-primary w-full !py-3">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <CalendarCheck className="h-5 w-5" />} Oui, continuer sur {[...new Set(moves.map((m) => m.to.name))].join(' et ')}</button>
+          <button onClick={() => void close(false)} disabled={busy} className="btn-ghost w-full">Non, tout sortir de {moves.map((m) => m.from.name).join(' et ')}{moves.some((m) => m.missing > 0) ? ` (il manque ${liters(moves.reduce((s, m) => s + m.missing, 0))})` : ''}</button>
+          <button onClick={() => setAsk(false)} disabled={busy} className="btn w-full bg-transparent text-slate-400 hover:bg-white/5">Annuler</button>
+        </div>
+      </Modal>
+
       {/* MODAL CONFIRMATION : suppression d'une clôture */}
       {toDelete && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-night-950/80 p-4 backdrop-blur-sm" onClick={() => !delBusy && setToDelete(null)}>
@@ -225,7 +291,7 @@ export default function DailyClosing() {
               <h3 className="text-lg font-black text-rose-200">Supprimer cette clôture ?</h3>
             </div>
             <div className="rounded-xl bg-rose-500/10 px-4 py-3 text-sm text-rose-200 ring-1 ring-rose-500/20">
-              Les {toDelete.report_count} rapport{toDelete.report_count > 1 ? 's' : ''} repasseront <span className="font-bold">« En cours »</span>. Le système va automatiquement ré-injecter le carburant dans les citernes, annuler les manquants imputés aux pompistes, et recalculer le capital.
+              Les {toDelete.report_count} rapport{toDelete.report_count > 1 ? 's' : ''} repasseront <span className="font-bold">« En cours »</span>. Le système va automatiquement ré-injecter le carburant dans les citernes, annuler les manquants imputés aux pompistes, {toDelete.bascule?.length ? 'rebrancher les pompes sur leur citerne de départ, ' : ''}et recalculer le capital.
             </div>
             <div className="mt-5 flex gap-3">
               <button onClick={() => setToDelete(null)} disabled={delBusy} className="btn flex-1 bg-white/5 text-slate-200 hover:bg-white/10">Annuler</button>
@@ -239,3 +305,10 @@ export default function DailyClosing() {
     </div>
   );
 }
+
+/** La clôture porte une autre date que le jour où elle a été saisie. */
+const enteredLater = (d: DailyClosingType) => localISO(new Date(d.closed_at)) !== d.date;
+
+const Row = ({ label, value }: { label: string; value: string }) => (
+  <div className="flex items-center justify-between gap-2"><dt className="text-slate-400">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>
+);

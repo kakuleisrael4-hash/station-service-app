@@ -1,10 +1,11 @@
-import { Home, Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser, Users } from 'lucide-react';
+import { Home, Megaphone, FilePlus2, Wallet, Droplets, Receipt, HandCoins, Landmark, Settings as SettingsIcon, LayoutTemplate, FileDown, CalendarCheck, History, Fuel, Truck, Repeat, FolderDown, BookUser, Users, ShieldCheck } from 'lucide-react';
 import { exportReportPDF } from '@/lib/pdf';
 import { getDb } from '@/lib/db';
 import DashboardShell from '@/components/DashboardShell';
 import ChampionsPodium from '@/components/ChampionsPodium';
 import AnnouncementsFeed from '@/components/AnnouncementsFeed';
 import ProfitExpensesChart from '@/components/ProfitExpensesChart';
+import Ecart from '@/components/Ecart';
 import ReportsHistory from '@/components/ReportsHistory';
 import SideNav, { Breadcrumb, type NavGroup } from '@/components/SideNav';
 import CommandPalette, { type CommandEntry } from '@/components/CommandPalette';
@@ -22,6 +23,7 @@ import Communiques from './Communiques';
 import SettingsPanel from './SettingsPanel';
 import SiteEditor from './SiteEditor';
 import DailyClosing from './DailyClosing';
+import DataCheck from './DataCheck';
 import FuelStockManagement from '../shared/FuelStockManagement';
 import CapitalEvolution from '../shared/CapitalEvolution';
 import ExportCenter from '../shared/ExportCenter';
@@ -30,7 +32,7 @@ import { useData } from '@/context/DataContext';
 import { computeCaisse, lowCisterns, stationRH } from '@/lib/selectors';
 import { fc, usd, liters, shortDate, currentPeriod } from '@/lib/format';
 
-const TABS = ['communique', 'rapport', 'historique', 'cloture', 'carburant', 'caisse', 'change', 'dettes', 'commandes', 'fournisseurs', 'capital', 'communiques', 'exports', 'site', 'personnel', 'salaires', 'parametres'] as const;
+const TABS = ['communique', 'rapport', 'historique', 'cloture', 'carburant', 'caisse', 'change', 'dettes', 'commandes', 'fournisseurs', 'capital', 'communiques', 'exports', 'site', 'personnel', 'salaires', 'parametres', 'controle'] as const;
 const NAV_GROUPS: NavGroup[] = [
   {
     label: '📊 Tableau de bord',
@@ -66,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: '⚙️ Configuration',
     items: [
+      { id: 'controle', label: 'Contrôle des données', icon: <ShieldCheck className="h-4 w-4" /> },
       { id: 'communiques', label: 'Communiqués', icon: <Megaphone className="h-4 w-4" /> },
       { id: 'exports', label: 'Téléchargements', icon: <FolderDown className="h-4 w-4" /> },
       { id: 'site', label: 'Site vitrine (CMS)', icon: <LayoutTemplate className="h-4 w-4" /> },
@@ -87,6 +90,8 @@ const COMMANDS: CommandEntry[] = [
   { id: 'change', label: 'Échanger USD ⇄ FC', group: '⚡ Action rapide', icon: <Repeat className="h-4 w-4" />, keywords: 'change devise conversion dollar franc taux' },
   { id: 'rapport', label: 'Saisir un nouveau rapport', group: '⚡ Action rapide', icon: <FilePlus2 className="h-4 w-4" />, keywords: 'shift pompiste index billetage' },
   { id: 'exports', label: 'Tout télécharger (PDF, Excel, ZIP)', group: '⚡ Action rapide', icon: <FolderDown className="h-4 w-4" />, keywords: 'exporter export telecharger sauvegarde document local zip excel pdf' },
+  { id: 'controle', label: 'Vérifier la cohérence des données', group: '⚡ Action rapide', icon: <ShieldCheck className="h-4 w-4" />, keywords: 'controle coherence erreur anomalie verification calcul' },
+  { id: 'carburant', label: 'Régler le fond de cuve', group: '⚡ Action rapide', icon: <Droplets className="h-4 w-4" />, keywords: 'fond cuve bascule citerne pompe' },
   { id: 'cloture', label: 'Clôturer la journée', group: '⚡ Action rapide', icon: <CalendarCheck className="h-4 w-4" />, keywords: 'cloture consolidation ventes journalieres' },
 ];
 
@@ -190,13 +195,7 @@ export default function AdminDashboard() {
                           <td className="py-2 text-right tabular-nums text-fuel-300">{liters(r.gasoil_litrage)}</td>
                           <td className="py-2 text-right tabular-nums">{fc(r.total_a_remettre)}</td>
                           <td className="py-2 text-right tabular-nums">
-                            {Math.abs(r.montant_ecart ?? 0) < 1 ? <span className="text-slate-500">—</span> : (
-                              <span className={r.montant_ecart < 0 ? 'text-rose-400' : 'text-fuel-400'} title={r.decision_imputation === 'tolere' ? 'Déficit toléré (perte sèche)' : r.decision_imputation === 'debit_salaire' ? 'Déficit déduit du salaire' : 'Surplus en caisse'}>
-                                {r.montant_ecart > 0 ? '+' : ''}{fc(r.montant_ecart)}
-                                {r.decision_imputation === 'tolere' && <span className="ml-1 text-[10px] text-energy-300">toléré</span>}
-                                {r.decision_imputation === 'debit_salaire' && <span className="ml-1 text-[10px] text-rose-300">salaire</span>}
-                              </span>
-                            )}
+                            <Ecart r={r} />
                           </td>
                           <td className={`py-2 text-right tabular-nums ${r.manquant > 0 ? 'text-rose-400' : 'text-slate-500'}`}>{r.manquant > 0 ? fc(r.manquant) : '—'}</td>
                           <td className="py-2 text-right"><button onClick={async () => { const fresh = (await getDb().fetchReport(r.id)) ?? r; exportReportPDF(fresh, p?.display_name ?? 'Pompiste'); }} className="-m-3 p-3 text-slate-400 hover:text-energy-400" title="Télécharger le rapport en PDF (données fraîches)"><FileDown className="ml-auto h-4 w-4" /></button></td>
@@ -229,6 +228,7 @@ export default function AdminDashboard() {
       {tab === 'personnel' && <Personnel />}
       {tab === 'salaires' && <SalaryManagement />}
       {tab === 'parametres' && <SettingsPanel />}
+      {tab === 'controle' && <DataCheck onSelect={setTab} />}
       </div>
       </div>
     </DashboardShell>

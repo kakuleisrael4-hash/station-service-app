@@ -22,9 +22,10 @@ export function liters(value: number | null | undefined): string {
   return `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} L`;
 }
 
+const SHORT = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' });
 export function shortDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+    return SHORT.format(new Date(iso));
   } catch {
     return iso;
   }

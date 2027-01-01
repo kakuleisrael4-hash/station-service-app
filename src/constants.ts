@@ -102,7 +102,7 @@ export const CISTERN_IDS = {
 } as const;
 
 /** Définition des 3 citernes : 1 Gasoil + 2 Super. */
-export const CISTERNS_DEF: Omit<Cistern, 'current_l' | 'updated_at'>[] = [
+export const CISTERNS_DEF: Omit<Cistern, 'current_l' | 'fond_l' | 'updated_at'>[] = [
   { id: CISTERN_IDS.gasoil, name: 'Citerne Gasoil', fuel: 'gasoil', capacity_l: 30000, sale_price_fc: PRICE_BY_FUEL.gasoil },
   { id: CISTERN_IDS.super1, name: 'Citerne Super 1', fuel: 'super', capacity_l: 30000, sale_price_fc: PRICE_BY_FUEL.super },
   { id: CISTERN_IDS.super2, name: 'Citerne Super 2', fuel: 'super', capacity_l: 30000, sale_price_fc: PRICE_BY_FUEL.super },

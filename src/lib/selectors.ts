@@ -84,15 +84,13 @@ export interface ShareRow {
 
 /** Parts de volume vendu par pompiste (pour le camembert viewer). */
 export function volumeShare(reports: Report[], pompistes: PompisteProfile[], period = currentPeriod()): ShareRow[] {
-  return pompistes
-    .filter((p) => p.active)
-    .map((p) => ({
-      name: p.display_name,
-      value: reports
-        .filter((r) => r.pompiste_id === p.id && inPeriod(r, period))
-        .reduce((s, r) => s + r.essence_litrage + r.gasoil_litrage, 0),
-    }))
-    .filter((row) => row.value > 0);
+  const volume = (rs: Report[]) => rs.reduce((s, r) => s + r.essence_litrage + r.gasoil_litrage, 0);
+  const month = reports.filter((r) => inPeriod(r, period));
+  // Les ventes d'un employé parti restent comptées : les parts font bien 100 %.
+  return [
+    ...pompistes.map((p) => ({ name: p.display_name, value: volume(month.filter((r) => r.pompiste_id === p.id)) })),
+    { name: 'Anciens employés', value: volume(month.filter((r) => !pompistes.some((p) => p.id === r.pompiste_id))) },
+  ].filter((row) => row.value > 0);
 }
 
 export interface PayrollBreakdown {
@@ -169,19 +167,36 @@ export function payroll(pompistes: PompisteProfile[], taux: number): PayrollRow[
   return pompistes.filter((p) => p.active).map((p) => ({ pompiste: p, b: payrollOf(p, taux) }));
 }
 
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byDay = (a: Report, b: Report) => order(a.report_date, b.report_date) || order(a.created_at, b.created_at);
+/** Une pompe non utilisée enregistrée 0 → 0 ne dit rien de son compteur. */
+const known = (p: Report['pump_readings'][number]) => p.index_open > 0 || p.index_close > 0;
+
 /**
- * Règle d'or de continuité : pour chaque pompe, l'index de fermeture du tout
- * dernier rapport VALIDÉ (le plus récent par date puis création). Sert d'index
- * d'ouverture automatique au prochain rapport.
+ * Continuité des index pour un rapport daté `day` : pour chaque pompe, la
+ * fermeture du rapport qui PRÉCÈDE cette date (proposée en ouverture) et
+ * l'ouverture du premier rapport qui la SUIT (rapport saisi en retard).
  */
-export function lastClosingIndexByPump(reports: Report[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  const sorted = [...reports]
-    .filter((r) => r.status === 'valide')
-    .sort((a, b) => b.report_date.localeCompare(a.report_date) || b.created_at.localeCompare(a.created_at));
-  for (const r of sorted) {
-    for (const pr of r.pump_readings) {
-      if (out[pr.pump_id] == null) out[pr.pump_id] = pr.index_close;
+export function indexAround(reports: Report[], day: string) {
+  const before: Record<string, number> = {}, after: Record<string, { index: number; date: string }> = {};
+  for (const r of reports.filter((x) => x.status === 'valide').sort(byDay)) {
+    for (const p of r.pump_readings.filter(known)) {
+      if (r.report_date <= day) before[p.pump_id] = p.index_close;
+      else after[p.pump_id] ??= { index: p.index_open, date: r.report_date };
+    }
+  }
+  return { before, after };
+}
+
+/** Ruptures d'index entre deux rapports qui se suivent sur la même pompe. */
+export function indexGaps(reports: Report[]) {
+  const last: Record<string, { index: number; report: Report }> = {};
+  const out: { pump_id: string; prev: Report; report: Report; gap: number }[] = [];
+  for (const r of reports.filter((x) => x.status === 'valide').sort(byDay)) {
+    for (const p of r.pump_readings.filter(known)) {
+      const l = last[p.pump_id], gap = l ? Math.round((p.index_open - l.index) * 100) / 100 : 0;
+      if (l && gap) out.push({ pump_id: p.pump_id, prev: l.report, report: r, gap });
+      last[p.pump_id] = { index: p.index_close, report: r };
     }
   }
   return out;
@@ -292,8 +307,8 @@ export function computeCaisse(
   return { fc, usd, total_fc: fc + usd * taux };
 }
 
-/** Citernes sous le seuil d'alerte (15 % de leur capacité). */
-export const lowCisterns = (cisterns: Cistern[]) => cisterns.filter((c) => c.capacity_l > 0 && c.current_l < c.capacity_l * 0.15);
+/** Citernes à surveiller : sous 15 % de leur capacité, ou au fond de cuve. */
+export const lowCisterns = (cisterns: Cistern[]) => cisterns.filter((c) => c.capacity_l > 0 && (c.current_l < c.capacity_l * 0.15 || (c.fond_l > 0 && c.current_l <= c.fond_l)));
 
 /** Valeur du stock carburant = Σ (litres restants × prix d'ACHAT/coût), PAS
  *  le prix de vente — sinon le Capital compterait la marge non réalisée

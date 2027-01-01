@@ -121,6 +121,7 @@ export interface Cistern {
   fuel: FuelType;
   capacity_l: number;
   current_l: number;
+  fond_l: number; // fond de cuve : litres que les pompes ne peuvent pas aspirer (0 = non défini)
   sale_price_fc: number; // prix de vente unitaire FC/L (affichage/vitrine — PAS utilisé pour le Capital, cf. stockValue qui valorise au prix d'achat)
   updated_at: string;
 }
@@ -429,7 +430,8 @@ export interface DailyClosing {
   total_encaisse: number;
   total_benefice: number;
   closed_by?: string | null;
-  closed_at: string;
+  closed_at: string; // moment réel de la saisie ; `date` est le jour choisi
+  bascule?: { pump_id: string; from: string; to: string }[]; // pompes changées de citerne
 }
 
 export interface Notification {
@@ -452,12 +454,14 @@ export interface PumpDraft {
 }
 
 export interface ReportDraft {
+  id: string; // le même envoi répété ne crée pas de second rapport
   pompiste_id: string;
   report_date: string;
   pumps: PumpDraft[];
   manquant: number;
   taux_journalier: number;
   total_usd: number;
+  prices?: Record<FuelType, number>; // prix de vente du rapport, s'ils diffèrent des réglages
   billetage: Billetage;
   expenses: Expense[];
   debts: DebtDraft[]; // créances clients saisies avec le rapport

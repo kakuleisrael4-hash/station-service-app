@@ -58,14 +58,14 @@ const DEFS: Def<any>[] = [
   }),
   def({
     id: 'clotures', label: 'Clôtures journalières', group: 'Opérations',
-    cols: [['Clôturé le', 'date', 12], ['Rapports', 'num', 9], ['Super', 'l', 13], ['Gasoil', 'l', 13], ['Volume total', 'l', 13], ['Encaissé', 'fc', 18], ['Bénéfice', 'fc', 18]],
-    items: (d) => d.dailyClosings, date: (c) => c.closed_at,
-    row: (c) => [day(c.closed_at), c.report_count, c.total_super_l, c.total_gasoil_l, c.total_volume_l, c.total_encaisse, c.total_benefice],
+    cols: [['Journée', 'date', 12], ['Saisie le', 'date', 12], ['Rapports', 'num', 9], ['Super', 'l', 13], ['Gasoil', 'l', 13], ['Volume total', 'l', 13], ['Encaissé', 'fc', 18], ['Bénéfice', 'fc', 18]],
+    items: (d) => d.dailyClosings, date: (c) => c.date,
+    row: (c) => [c.date, day(c.closed_at), c.report_count, c.total_super_l, c.total_gasoil_l, c.total_volume_l, c.total_encaisse, c.total_benefice],
   }),
   def({
     id: 'citernes', label: 'Niveau des citernes', group: 'Opérations',
-    cols: [['Citerne', 'text', 20], ['Carburant', 'text', 12], ['Niveau actuel', 'l', 14], ['Capacité', 'l', 14], ['Prix de vente', 'fc', 14]],
-    items: (d) => d.cisterns, row: (c) => [c.name, FUEL_LABEL[c.fuel], c.current_l, c.capacity_l, c.sale_price_fc],
+    cols: [['Citerne', 'text', 20], ['Carburant', 'text', 12], ['Niveau actuel', 'l', 14], ['Fond de cuve', 'l', 14], ['Capacité', 'l', 14], ['Prix de vente', 'fc', 14]],
+    items: (d) => d.cisterns, row: (c) => [c.name, FUEL_LABEL[c.fuel], c.current_l, c.fond_l, c.capacity_l, c.sale_price_fc],
   }),
   def({
     id: 'mouvements', label: 'Mouvements de carburant', group: 'Opérations',
@@ -266,7 +266,7 @@ export async function buildArchive(
 
   const sets = buildDatasets(data, period);
   const reports = data.reports.filter((r) => inPeriod(r.report_date, period)).sort((a, b) => a.report_date.localeCompare(b.report_date));
-  const closings = data.dailyClosings.filter((c) => inPeriod(c.closed_at, period));
+  const closings = data.dailyClosings.filter((c) => inPeriod(c.date, period));
   const staff = data.pompistes.filter((p) => p.active);
   const staffFiles = withAttachments ? staffFilesOf(data) : [];
   const urls = staffFiles.length ? await getDb().staffFileUrls(staffFiles.map((f) => f.path)) : {};

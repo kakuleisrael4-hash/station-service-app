@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { Droplets, ArrowDownToLine, ArrowUpFromLine, AlertTriangle, ClipboardCheck, Scale, Loader2, Zap } from 'lucide-react';
+import { Droplets, ArrowDownToLine, ArrowUpFromLine, AlertTriangle, ClipboardCheck, Scale, Loader2, Zap, Repeat, Save } from 'lucide-react';
 import { Card, SectionTitle, Gauge, StatCard, EmptyState, Modal } from '@/components/ui';
 import { useData } from '@/context/DataContext';
 import { toast } from '@/components/Toaster';
-import { stockValue } from '@/lib/selectors';
+import { lowCisterns, stockValue } from '@/lib/selectors';
 import { CRITICAL_STOCK_PCT, FUEL_LABEL } from '@/constants';
 import { fc, liters, fullDate } from '@/lib/format';
-import type { FuelType } from '@/types';
+import { pendingExit } from '@/lib/stock';
+import type { Cistern, FuelType, Pump } from '@/types';
 
 export default function FuelStockManagement({ canEdit = false }: { canEdit?: boolean }) {
-  const { cisterns, fuelMovements, stockLogs, settings, addStockLog, quickDelivery } = useData();
+  const { cisterns, pumps, reports, fuelMovements, stockLogs, settings, fondReady, addStockLog, quickDelivery, updateCisternFond, updatePump } = useData();
   const buyPrices = { super: settings.essence_buy_price, gasoil: settings.gasoil_buy_price };
-  const critical = cisterns.filter((c) => (c.current_l / c.capacity_l) * 100 < CRITICAL_STOCK_PCT);
+  const critical = lowCisterns(cisterns);
   const totalL = cisterns.reduce((s, c) => s + c.current_l, 0);
 
   // Saisie du relevé physique par citerne
@@ -73,7 +74,7 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
       {critical.length > 0 && (
         <div className="flex items-center gap-3 rounded-2xl bg-rose-500/10 px-4 py-3 text-sm text-rose-300 ring-1 ring-rose-500/30">
           <AlertTriangle className="h-5 w-5 shrink-0" />
-          <span>Stock critique (&lt; {CRITICAL_STOCK_PCT}%) : {critical.map((c) => c.name).join(', ')}. Planifiez une commande fournisseur.</span>
+          <span>Stock critique (moins de {CRITICAL_STOCK_PCT}% ou fond de cuve atteint) : {critical.map((c) => c.name).join(', ')}. Planifiez une commande fournisseur.</span>
         </div>
       )}
 
@@ -85,9 +86,19 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
 
       <div className="grid gap-4 lg:grid-cols-3">
         {cisterns.map((c) => (
-          <Gauge key={c.id} label={c.name} current={c.current_l} capacity={c.capacity_l} color={c.fuel === 'gasoil' ? 'fuel' : 'energy'} criticalPct={CRITICAL_STOCK_PCT} />
+          <Gauge key={c.id} label={c.name} current={c.current_l} capacity={c.capacity_l} fond={c.fond_l} color={c.fuel === 'gasoil' ? 'fuel' : 'energy'} criticalPct={CRITICAL_STOCK_PCT} />
         ))}
       </div>
+
+      {/* FOND DE CUVE : niveau où l'on passe sur l'autre citerne */}
+      {canEdit && fondReady && (
+        <Card>
+          <SectionTitle icon={<Repeat className="h-5 w-5" />} title="Fond de cuve et passage d'une citerne à l'autre" subtitle="Quand une citerne arrive à ce niveau, la clôture vous demande si la vente continue sur l'autre citerne" />
+          <div className="space-y-2">
+            {cisterns.map((c) => <FondRow key={c.id} cistern={c} cisterns={cisterns} pumps={pumps} waiting={pendingExit(reports, c.id)} onSave={updateCisternFond} onSwitch={updatePump} />)}
+          </div>
+        </Card>
+      )}
 
       {/* DOUBLE SÉCURISATION : relevé physique vs théorique */}
       {canEdit && (
@@ -172,7 +183,7 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
                     <tr key={m.id}>
                       <td className="py-2 text-slate-400">{fullDate(m.created_at)}</td>
                       <td className="py-2 font-medium">{cit?.name ?? m.cistern_id}</td>
-                      <td className="py-2"><span className={`chip ${entree ? 'bg-energy-500/15 text-energy-300' : 'bg-fuel-500/15 text-fuel-300'}`}>{entree ? <ArrowDownToLine className="h-3 w-3" /> : <ArrowUpFromLine className="h-3 w-3" />}{entree ? 'Entrée' : 'Sortie'} · {m.source}</span></td>
+                      <td className="py-2"><span className={`chip ${entree ? 'bg-energy-500/15 text-energy-300' : 'bg-fuel-500/15 text-fuel-300'}`}>{entree ? <ArrowDownToLine className="h-3 w-3" /> : <ArrowUpFromLine className="h-3 w-3" />}{entree ? 'Entrée' : 'Sortie'} · {m.source}</span>{m.label && <span className="mt-0.5 block text-xs text-slate-500">{m.label}</span>}</td>
                       <td className={`py-2 text-right font-semibold tabular-nums ${entree ? 'text-energy-400' : 'text-fuel-400'}`}>{entree ? '+' : '−'} {liters(m.volume_l)}</td>
                     </tr>
                   );
@@ -214,6 +225,45 @@ export default function FuelStockManagement({ canEdit = false }: { canEdit?: boo
           {expressBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />} Enregistrer la livraison
         </button>
       </Modal>
+    </div>
+  );
+}
+
+function FondRow({ cistern: c, cisterns, pumps, waiting, onSave, onSwitch }: {
+  cistern: Cistern; cisterns: Cistern[]; pumps: Pump[]; waiting: number;
+  onSave: (id: string, fond: number) => Promise<void>; onSwitch: (id: string, patch: { cistern_id: string }) => Promise<void>;
+}) {
+  const [v, setV] = useState(c.fond_l ? String(c.fond_l) : '');
+  const [busy, setBusy] = useState(false);
+  const fond = v === '' ? 0 : parseFloat(v);
+  const mine = pumps.filter((p) => p.cistern_id === c.id);
+  const other = cisterns.filter((o) => o.fuel === c.fuel && o.id !== c.id && o.current_l > o.fond_l).sort((a, b) => b.current_l - b.fond_l - (a.current_l - a.fond_l))[0];
+  const empty = c.current_l <= c.fond_l;
+  const act = async (job: () => Promise<void>) => { setBusy(true); try { await job(); } catch { /* erreur déjà affichée */ } finally { setBusy(false); } };
+
+  return (
+    <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/10">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[11rem] flex-1">
+          <p className="font-semibold">{c.name}</p>
+          <p className="text-xs text-slate-400">{mine.length ? mine.map((p) => p.label).join(', ') : 'Aucune pompe branchée'}</p>
+          {waiting > 0 && <p className="text-xs text-slate-500">{liters(waiting)} vendus, à déduire à la prochaine clôture</p>}
+        </div>
+        <div>
+          <label className="label" htmlFor={`fond-${c.id}`}>Fond de cuve (L)</label>
+          <input id={`fond-${c.id}`} type="number" min={0} className="field !w-32 !py-2" placeholder="Ex : 800" value={v} onChange={(e) => setV(e.target.value)} />
+        </div>
+        <button disabled={busy || fond === c.fond_l} className="btn-ghost"
+          onClick={() => (fond >= 0 && fond < c.capacity_l ? void act(() => onSave(c.id, fond)) : toast('error', `Le fond de cuve doit être compris entre 0 et ${liters(c.capacity_l)}.`))}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Enregistrer
+        </button>
+      </div>
+      {empty && mine.length > 0 && other && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-200 ring-1 ring-amber-400/25">
+          <span>{c.name} {c.fond_l > 0 ? 'est au fond de cuve' : 'est vide'}. Continuer sur {other.name} ({liters(other.current_l)}) ?</span>
+          <button disabled={busy} onClick={() => void act(async () => { for (const p of mine) await onSwitch(p.id, { cistern_id: other.id }); })} className="btn-primary !py-2"><Repeat className="h-4 w-4" /> Passer sur {other.name}</button>
+        </div>
+      )}
     </div>
   );
 }
