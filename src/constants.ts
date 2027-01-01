@@ -10,6 +10,9 @@ export const STATION = {
   phone: '+243 970 000 000',
 };
 
+/** Coordonnées imprimées sur les PDF : celles du « Site vitrine », mises à jour au chargement des données. */
+export const CONTACT = { address: STATION.city, phones: STATION.phone };
+
 /** Prix unitaires de vente par carburant (FC / litre). */
 export const PRICE_BY_FUEL: Record<FuelType, number> = {
   super: 2440, // Essence / Super

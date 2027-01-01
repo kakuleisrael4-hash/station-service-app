@@ -13,7 +13,7 @@
 //   • Formatage strict : « 150 000 FC », « $250.00 », « 4 250 L (SUPER) ».
 // =====================================================================
 import type { Cistern, DailyClosing, Debt, DebtPayment, Expense, ExpenseCategory, PompisteProfile, Report, SupplierOrder } from '@/types';
-import { STATION, FUEL_LABEL, pumpById } from '@/constants';
+import { CONTACT, STATION, FUEL_LABEL, pumpById } from '@/constants';
 import { fc, usd, liters, fullDate, todayISO } from './format';
 import { debtOrigin, debtPaid, debtRemaining, payrollOf } from './selectors';
 
@@ -92,7 +92,10 @@ function drawHeader(doc: any, meta: DocMeta) {
   doc.text(STATION.name, MARGIN, 13);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text(`${STATION.city} · ${STATION.phone}`, MARGIN, 19);
+  // Une seule ligne, sans toucher le sous-titre de droite.
+  const room = w - MARGIN * 2 - (meta.subtitle ? doc.getTextWidth(meta.subtitle) + 6 : 0);
+  const contact = [CONTACT.address, CONTACT.phones.split(/[,;]/)[0]].map((x) => x.trim()).filter(Boolean).join(' · ');
+  if (contact) doc.text(doc.splitTextToSize(contact, room)[0], MARGIN, 19);
   doc.setTextColor(...GREEN);
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');

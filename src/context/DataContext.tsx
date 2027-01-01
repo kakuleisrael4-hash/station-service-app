@@ -3,7 +3,7 @@ import type { AppUser, Attachment, LandingContent, OrderStatus, PompisteProfile,
 import { getDb, type NewCashDebtInput, type NewCashInput, type NewDebtInput, type NewExchangeInput, type NewExpenseInput, type NewOrderInput, type NewPompisteInput, type SalaryParts, type SalaryPaymentInput, type StaffInput, type StaffOperationInput, type StationData, type SupplierInput } from '@/lib/db';
 import { useAuth } from './AuthContext';
 import { toast } from '@/components/Toaster';
-import { DEFAULT_LANDING, DEFAULT_SETTINGS } from '@/constants';
+import { CONTACT, DEFAULT_LANDING, DEFAULT_SETTINGS } from '@/constants';
 
 interface DataCtx extends StationData {
   ready: boolean;
@@ -106,7 +106,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       // Strict : une lecture partielle afficherait des zéros à la place des
       // vrais soldes. En cas d'échec, on garde les dernières données connues.
       const fresh = await db.loadAll({ strict: true });
-      if (turn === latest.current) { setData(fresh); setStale(false); setReady(true); }
+      if (turn === latest.current) { Object.assign(CONTACT, { address: fresh.landing.address, phones: fresh.landing.phones }); setData(fresh); setStale(false); setReady(true); }
     } catch {
       if (turn === latest.current) setStale(true);
     }
